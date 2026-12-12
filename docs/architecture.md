@@ -539,8 +539,9 @@ API_KEY_ENCRYPTION_SECRET     ← encrypts/decrypts customer OpenRouter keys and
 SCRAPER_JOB_URL               ← Cloud Run Job trigger URL
 API_PUBLIC_URL                ← public HTTPS base URL, used to register each workspace's Telegram webhook
 WEB_PUBLIC_URL                ← public base URL of apps/web, used to build the team invite link (/signup?invite=<email>) and the conversation link in inbox notifications
-NOTIFICATION_EMAIL_API_KEY    ← optional; Resend key of the platform sender for inbox notifications (see inbox-notifications.md)
-NOTIFICATION_EMAIL_FROM       ← optional; From address of that sender, on a domain verified in Resend
+NOTIFICATION_EMAIL_API_KEY    ← optional; key of the platform sender for inbox notifications: a Resend key or a Postmark Server API token (see inbox-notifications.md)
+NOTIFICATION_EMAIL_FROM       ← optional; From address of that sender, confirmed with the provider
+NOTIFICATION_EMAIL_PROVIDER   ← optional; "resend" (default) or "postmark"
 TELEGRAM_BOT_API_KEY          ← local testing only, one bot; production tokens are per-workspace, stored per-channel (see Telegram Bot Tokens)
 STRIPE_SECRET_KEY
 STRIPE_WEBHOOK_SECRET

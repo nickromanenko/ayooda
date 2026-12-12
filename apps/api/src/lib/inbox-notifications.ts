@@ -4,8 +4,9 @@
  *
  * Delivery reuses what a workspace already has: an email channel (its Resend
  * key) or a Slack app. A deployment can also configure one platform sender
- * (NOTIFICATION_EMAIL_API_KEY + NOTIFICATION_EMAIL_FROM) so email works for a
- * workspace that has connected neither.
+ * (NOTIFICATION_EMAIL_API_KEY + NOTIFICATION_EMAIL_FROM, with Resend or
+ * Postmark as NOTIFICATION_EMAIL_PROVIDER) so email works for a workspace that
+ * has connected neither.
  *
  * A notification is best effort. It never fails or delays the customer's turn
  * beyond a short cap, and a failed delivery is recorded on the settings
@@ -14,7 +15,7 @@
 import { isEmailAddress } from '@ayooda/shared'
 import { adminAuth, adminDb } from './firebase-admin'
 import { decryptSecret } from './crypto'
-import { sendEmail } from './email/client'
+import { sendEmail, type EmailProvider } from './email/client'
 import { sendSlackMessage } from './slack/client'
 
 export type InboxNotificationKind = 'handoff' | 'ticket'
@@ -198,11 +199,26 @@ export async function platformRecipientAllowed(
   return await lookups.workspaceOf(user.uid) === workspaceId
 }
 
-/** The deployment-wide email sender, when one is configured. */
-export function platformEmailSender(env: Record<string, string | undefined> = process.env): { apiKey: string; from: string } | null {
+export interface EmailTransport {
+  apiKey: string
+  from: string
+  /** Resend when omitted. */
+  provider?: EmailProvider
+}
+
+const PLATFORM_EMAIL_PROVIDERS: readonly EmailProvider[] = ['resend', 'postmark']
+
+/**
+ * The deployment-wide email sender, when one is configured. An unknown
+ * NOTIFICATION_EMAIL_PROVIDER counts as not configured: guessing would hand
+ * the key to the wrong provider.
+ */
+export function platformEmailSender(env: Record<string, string | undefined> = process.env): Required<EmailTransport> | null {
   const apiKey = env.NOTIFICATION_EMAIL_API_KEY?.trim()
   const from = env.NOTIFICATION_EMAIL_FROM?.trim()
-  return apiKey && from ? { apiKey, from } : null
+  const provider = (env.NOTIFICATION_EMAIL_PROVIDER?.trim().toLowerCase() || 'resend') as EmailProvider
+  if (!apiKey || !from || !PLATFORM_EMAIL_PROVIDERS.includes(provider)) return null
+  return { apiKey, from, provider }
 }
 
 function settingsRef(workspaceId: string) {
@@ -286,8 +302,8 @@ export function inboxNotificationCopy(content: InboxNotificationContent): { subj
 }
 
 export interface InboxNotificationTransports {
-  /** Resolve the Resend key and From address for the configured email transport. */
-  emailTransport(workspaceId: string, transportChannelId: string): Promise<{ apiKey: string; from: string }>
+  /** Resolve the provider key and From address for the configured email transport. */
+  emailTransport(workspaceId: string, transportChannelId: string): Promise<EmailTransport>
   /** Whether the platform sender may write to this address for this workspace. */
   platformRecipientAllowed(workspaceId: string, address: string): Promise<boolean>
   /** Resolve the bot token of the configured Slack app. */

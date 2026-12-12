@@ -82,7 +82,14 @@ describe('inbox notification settings', () => {
     expect(platformEmailSender({})).toBeNull()
     expect(platformEmailSender({ NOTIFICATION_EMAIL_API_KEY: 'k' })).toBeNull()
     expect(platformEmailSender({ NOTIFICATION_EMAIL_API_KEY: ' k ', NOTIFICATION_EMAIL_FROM: 'Ayooda <alerts@example.com>' }))
-      .toEqual({ apiKey: 'k', from: 'Ayooda <alerts@example.com>' })
+      .toEqual({ apiKey: 'k', from: 'Ayooda <alerts@example.com>', provider: 'resend' })
+  })
+
+  test('the platform sender uses the named provider and is off for an unknown one', () => {
+    const env = { NOTIFICATION_EMAIL_API_KEY: 'k', NOTIFICATION_EMAIL_FROM: 'alerts@example.com' }
+    expect(platformEmailSender({ ...env, NOTIFICATION_EMAIL_PROVIDER: ' Postmark ' })?.provider).toBe('postmark')
+    expect(platformEmailSender({ ...env, NOTIFICATION_EMAIL_PROVIDER: '' })?.provider).toBe('resend')
+    expect(platformEmailSender({ ...env, NOTIFICATION_EMAIL_PROVIDER: 'sendgrid' })).toBeNull()
   })
 })
 
@@ -134,6 +141,19 @@ describe('dispatchInboxNotification', () => {
     ...valid,
     email: { enabled: true, address: 'team@example.com', transportChannelId: PLATFORM_EMAIL_TRANSPORT },
     slack: { enabled: true, destination: 'C0123456789', transportChannelId: 's1' },
+  })
+
+  test('the email goes out with the transport\'s provider', async () => {
+    const emails: any[] = []
+    await dispatchInboxNotification('w', { ...settings, slack: { ...settings.slack, enabled: false } }, handoff, {
+      emailTransport: async () => ({ apiKey: 'k', from: 'alerts@example.com', provider: 'postmark' }),
+      platformRecipientAllowed: async () => true,
+      slackToken: async () => 'xoxb',
+      sendEmail: async (input) => { emails.push(input) },
+      sendSlackMessage: async () => {},
+    })
+    expect(emails).toHaveLength(1)
+    expect(emails[0]).toMatchObject({ provider: 'postmark', apiKey: 'k', to: 'team@example.com' })
   })
 
   test('sends to every enabled destination', async () => {

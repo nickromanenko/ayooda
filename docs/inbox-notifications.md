@@ -47,14 +47,15 @@ A notification is best effort:
 
 ### Platform sender
 
-A workspace with no email channel and no Slack app cannot send anything of its own. A deployment can configure one sender for all workspaces with two API environment variables:
+A workspace with no email channel and no Slack app cannot send anything of its own. A deployment can configure one sender for all workspaces with API environment variables:
 
 ```
-NOTIFICATION_EMAIL_API_KEY   # a Resend API key
-NOTIFICATION_EMAIL_FROM      # e.g. "Ayooda <notifications@your-domain>", on a domain verified in Resend
+NOTIFICATION_EMAIL_API_KEY    # a Resend API key, or a Postmark Server API token
+NOTIFICATION_EMAIL_FROM       # e.g. "Ayooda <notifications@your-domain>", a sender or domain confirmed with that provider
+NOTIFICATION_EMAIL_PROVIDER   # optional: "resend" (default) or "postmark"
 ```
 
-With both set, "Ayooda" appears under **Send with** for every workspace. With either missing, the option is not offered and a policy that points at it records a failed delivery.
+With the key and the From address set, "Ayooda" appears under **Send with** for every workspace. With either missing, or with a provider name the API does not know, the option is not offered and a policy that points at it records a failed delivery. A workspace's own email channel always sends through Resend; the provider setting is only for this sender (`lib/email/postmark.ts`).
 
 This sender mails from the deployment's domain, and anyone can sign up and own a workspace, so it is fenced in:
 

@@ -68,7 +68,7 @@ cp apps/scraper/.env.example  apps/scraper/.env
 | `ALLOWED_ORIGINS` | Comma-separated web origins allowed by CORS (include your web URL). |
 | `API_PUBLIC_URL` | Public HTTPS base of the api (used for Telegram, email, Slack, and Twilio webhook URLs). Twilio signature validation requires this to exactly match the externally visible scheme and host. |
 | `WEB_PUBLIC_URL` | Base URL used in team-invite links and in the conversation link of inbox notifications. |
-| `NOTIFICATION_EMAIL_API_KEY` / `NOTIFICATION_EMAIL_FROM` | Optional. A Resend key and From address that every workspace can use to email inbox notifications (a customer handed to a person, a new ticket). Without them a workspace sends through its own email or Slack channel. See [inbox-notifications.md](inbox-notifications.md). |
+| `NOTIFICATION_EMAIL_API_KEY` / `NOTIFICATION_EMAIL_FROM` / `NOTIFICATION_EMAIL_PROVIDER` | Optional. A mail provider key and From address that every workspace can use to email inbox notifications (a customer handed to a person, a new ticket). The provider is `resend` (default) or `postmark`; for Postmark the key is the Server API token. Without them a workspace sends through its own email or Slack channel. See [inbox-notifications.md](inbox-notifications.md). |
 | `WIDGET_BASE_URL` | Where `widget.js` is hosted (embed snippets point here). |
 | `SCRAPER_JOB_URL` | Empty for local-subprocess ingestion; a Cloud Run Job run URL to use Cloud Run Jobs. See §5. |
 | `STRIPE_*`, `BILLING_*` | *Optional.* Billing (see §7). For usage-based overage, also set `STRIPE_PRICE_OVERAGE` (the metered price printed by `setup-stripe.ts`) and `STRIPE_OVERAGE_METER_EVENT`. |

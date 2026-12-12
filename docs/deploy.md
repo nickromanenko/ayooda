@@ -118,18 +118,18 @@ gcloud run services update ayooda-api --region us-central1 \
 
 A site that restricts `connect-src` in its Content-Security-Policy has to allow this origin as well as `https://api.ayooda.live`; until it does, the widget detects the block and keeps streaming through `api.ayooda.live`.
 
-**Inbox notifications — platform sender (optional).** Owners can have hand-offs and new tickets sent to an email address or a Slack channel ([inbox-notifications.md](inbox-notifications.md)). A workspace sends through its own email channel or Slack app. To let workspaces without either send email, give the API one Resend sender. It is not set in this deployment yet:
+**Inbox notifications — platform sender (optional).** Owners can have hand-offs and new tickets sent to an email address or a Slack channel ([inbox-notifications.md](inbox-notifications.md)). A workspace sends through its own email channel or Slack app. To let workspaces without either send email, the API has one platform sender. In this deployment it is the Postmark server "Ayooda", sending from `hello@ayooda.live`, set up like this:
 
 ```bash
-printf '%s' "$RESEND_API_KEY" | gcloud secrets create notification-email-api-key --data-file=-
+printf '%s' "$POSTMARK_SERVER_TOKEN" | gcloud secrets create notification-email-api-key --data-file=-
 gcloud secrets add-iam-policy-binding notification-email-api-key \
   --member "serviceAccount:961350499645-compute@developer.gserviceaccount.com" --role roles/secretmanager.secretAccessor
 gcloud run services update ayooda-api --region us-central1 \
   --update-secrets "NOTIFICATION_EMAIL_API_KEY=notification-email-api-key:latest" \
-  --update-env-vars "^|^NOTIFICATION_EMAIL_FROM=Ayooda <notifications@ayooda.live>"
+  --update-env-vars "^|^NOTIFICATION_EMAIL_FROM=Ayooda <hello@ayooda.live>|NOTIFICATION_EMAIL_PROVIDER=postmark"
 ```
 
-The From domain has to be verified in that Resend account. This sender only emails the verified sign-in address of someone in the workspace, 30 times an hour per workspace. Without these two variables the "Ayooda" sender is simply not offered; desktop notifications need no configuration.
+The From address has to be a sender or domain confirmed in that Postmark account. A Resend key works the same way with `NOTIFICATION_EMAIL_PROVIDER` left out. This sender only emails the verified sign-in address of someone in the workspace, 30 times an hour per workspace. Without the key and the From address the "Ayooda" sender is simply not offered; desktop notifications need no configuration.
 
 **Skills — two more env vars (both optional, degrade gracefully rather than blocking boot):**
 - `TAVILY_API_KEY` — the Web Search skill's search provider key. Without it, a search call returns an "unavailable" message to the model instead of results — the turn still completes, it just can't search. Set it once you enable Web Search for any workspace (Core tier and above).

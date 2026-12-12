@@ -1,6 +1,13 @@
+import { sendPostmarkEmail } from './postmark'
+
 const API = 'https://api.resend.com'
 
+/** Mail providers `sendEmail` can send through. */
+export type EmailProvider = 'resend' | 'postmark'
+
 export interface SendEmailInput {
+  /** The provider `apiKey` belongs to. Resend when omitted. */
+  provider?: EmailProvider
   apiKey: string
   from: string
   to: string
@@ -33,6 +40,8 @@ async function call(apiKey: string, path: string, init?: RequestInit): Promise<R
 
 /** Send a plain-text email. Throws with the provider's error on failure. */
 export async function sendEmail(input: SendEmailInput): Promise<void> {
+  if (input.provider === 'postmark') return sendPostmarkEmail(input)
+
   const body: Record<string, unknown> = {
     from: input.from,
     to: [input.to],
