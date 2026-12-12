@@ -8,7 +8,7 @@ import { assertValidApiKey } from '../lib/email/client'
 import { authTest } from '../lib/slack/client'
 import { assertTwilioNumber } from '../lib/sms/client'
 import { recordChannelReliability, reliabilityStatus, safeReliabilityDetail } from '../lib/channels/reliability'
-import { invalidateChannelAlertSettings, loadChannelAlertSettings, validateChannelAlertSettings } from '../lib/channels/alerts'
+import { invalidateChannelAlertSettings, listAlertTransports, loadChannelAlertSettings, validateChannelAlertSettings } from '../lib/channels/alerts'
 
 const channels = new Hono<{ Variables: AuthVariables }>()
 
@@ -59,19 +59,6 @@ function iso(value: unknown): string | null {
     return (value.toDate() as Date).toISOString()
   }
   return null
-}
-
-async function alertTransports(workspaceId: string) {
-  const snap = await adminDb.collection(`workspaces/${workspaceId}/channels`).get()
-  const email = snap.docs.filter((doc) => doc.data().type === 'email' && doc.data().isActive !== false).map((doc) => ({
-    id: doc.id,
-    label: String(doc.data().config?.fromAddress ?? doc.data().config?.inboxAddress ?? 'Email channel'),
-  }))
-  const slack = snap.docs.filter((doc) => doc.data().type === 'slack' && doc.data().isActive !== false).map((doc) => ({
-    id: doc.id,
-    label: String(doc.data().slack?.teamName ?? doc.data().config?.teamName ?? 'Slack app'),
-  }))
-  return { email, slack }
 }
 
 /** GET /channels/reliability — workspace-wide health summaries and recent events. */
@@ -156,7 +143,7 @@ channels.get('/reliability/alerts', async (c) => {
   const workspaceId = c.get('workspaceId')
   const [settings, transports, userSnap] = await Promise.all([
     loadChannelAlertSettings(workspaceId),
-    alertTransports(workspaceId),
+    listAlertTransports(workspaceId),
     adminDb.doc(`users/${c.get('uid')}`).get(),
   ])
   return c.json({
@@ -182,7 +169,7 @@ channels.put('/reliability/alerts', async (c) => {
   const result = validateChannelAlertSettings(await c.req.json().catch(() => null))
   if (!result.ok) return c.json({ error: result.error }, 400)
 
-  const transports = await alertTransports(workspaceId)
+  const transports = await listAlertTransports(workspaceId)
   if (result.value.email.enabled && !transports.email.some((channel) => channel.id === result.value.email.transportChannelId)) {
     return c.json({ error: 'The selected email channel is unavailable.' }, 400)
   }

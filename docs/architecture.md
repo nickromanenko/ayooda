@@ -322,6 +322,8 @@ Vector metadata per chunk:
 | GET | `/conversations/:id` | Get conversation with messages |
 | POST | `/conversations/:id/takeover` | Operator takes over conversation |
 | POST | `/conversations/:id/resolve` | Mark conversation as resolved |
+| GET / PUT | `/notifications/inbox` | Read or replace the workspace's inbox notification policy (email and Slack on a hand-off or a new ticket) — **owner only**; see [inbox-notifications.md](inbox-notifications.md) |
+| POST | `/notifications/inbox/test` | Send a sample notification to the saved destinations — **owner only** |
 | GET | `/channels` | List channels for workspace — **owner only** |
 | POST | `/channels/web-widget` | Create or update web widget channel — **owner only** |
 | POST | `/channels/telegram` | Connect a workspace's Telegram bot: validates the token via `getMe`, encrypts and stores it, registers the webhook — **owner only** |
@@ -470,6 +472,8 @@ The widget has two streaming connections: the chat reply (`POST /widget/chat`) a
 - **Buffering proxy.** `api.ayooda.live` is a Firebase Hosting rewrite to Cloud Run, and Hosting passes a response on only once it is complete. A reply arrived as one block, and the feed, which never completes, looked permanently disconnected ("Reconnecting…"). When `WIDGET_STREAM_URL` is set, `GET /widget/config` returns it as `streamUrl` and the widget opens both streams on that host. It first sends `GET {streamUrl}/widget/ping`; if the host page's Content-Security-Policy or network blocks it, the widget stays on the regular host (`apps/widget/src/stream-base.ts`). Everything else (config, session, history, feedback) stays on the regular host.
 - **Idle timeout.** Bun closes a connection after 10 idle seconds by default. `apps/api/src/index.ts` sets `idleTimeout: 255` (Bun's maximum), and the feed sends a `ping` every 15 seconds.
 
+The widget also does not ask about a conversation the server has never seen. A conversation id is generated in the browser (or issued by `POST /widget/session`, which then answers `conversationIsNew: true`) and the conversation is stored with the visitor's first message. Until then the widget skips the history request and the feed, which would only answer `404` and put two errors in the host page's console for every new visitor (`apps/widget/src/new-conversation.ts`).
+
 Cloud Run still ends every request after its timeout (300 s), so the feed reconnects a few times an hour. The widget reconnects silently after a connection that had been open, and shows "Reconnecting…" only when a reconnect itself fails. The server resends the last 100 messages on connect and the widget de-duplicates them, so nothing is lost across a reconnect.
 
 ### Telegram Public Endpoint
@@ -534,7 +538,9 @@ OPENROUTER_API_KEY            ← platform fallback, used for Gemini-family mode
 API_KEY_ENCRYPTION_SECRET     ← encrypts/decrypts customer OpenRouter keys and Telegram bot tokens (AES-256-GCM)
 SCRAPER_JOB_URL               ← Cloud Run Job trigger URL
 API_PUBLIC_URL                ← public HTTPS base URL, used to register each workspace's Telegram webhook
-WEB_PUBLIC_URL                ← public base URL of apps/web, used to build the team invite link (/signup?invite=<email>)
+WEB_PUBLIC_URL                ← public base URL of apps/web, used to build the team invite link (/signup?invite=<email>) and the conversation link in inbox notifications
+NOTIFICATION_EMAIL_API_KEY    ← optional; Resend key of the platform sender for inbox notifications (see inbox-notifications.md)
+NOTIFICATION_EMAIL_FROM       ← optional; From address of that sender, on a domain verified in Resend
 TELEGRAM_BOT_API_KEY          ← local testing only, one bot; production tokens are per-workspace, stored per-channel (see Telegram Bot Tokens)
 STRIPE_SECRET_KEY
 STRIPE_WEBHOOK_SECRET

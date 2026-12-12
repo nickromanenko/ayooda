@@ -22,6 +22,7 @@ import { knowledgeConfidence, LOW_KNOWLEDGE_CONFIDENCE, utcDateKey } from '../an
 import { sandboxSessionPath } from './sandbox-session'
 import '../skills/all'
 import { loadTicketingTool } from '../ticketing/tool'
+import { notifyInbox } from '../inbox-notifications'
 
 export interface PrepareTurnInput {
   workspaceId: string
@@ -430,6 +431,10 @@ export async function prepareTurn(input: PrepareTurnInput): Promise<PreparedTurn
           await workspaceRef.update({ 'usage.messageCount': FieldValue.increment(2) }).catch(() => {})
           await agentUsageRef?.update({ 'usage.messageCount': FieldValue.increment(2), ...confidenceAgentFields }).catch(() => {})
           await recordConfidenceDay(repliedAt).catch(() => {})
+          // The agent goes quiet from here on, so the team has to hear about it.
+          if (status === 'waiting' || status === 'human') {
+            await notifyInbox({ workspaceId, conversationId, kind: 'handoff', agentId: agentRec.id, reason: terminal.name, customerMessage: trimmed })
+          }
         }
         trace.update({ output: { workflowAction: terminal.action.type, workflowSteps: hits.map((rule) => rule.name), ...(graphPath.length ? { workflowGraphPath: graphPath } : {}) } })
         return { kind: 'workflow', action: terminal.action.type, status, message, messageId: workflowMessageRef.id, sources }

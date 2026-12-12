@@ -118,6 +118,19 @@ gcloud run services update ayooda-api --region us-central1 \
 
 A site that restricts `connect-src` in its Content-Security-Policy has to allow this origin as well as `https://api.ayooda.live`; until it does, the widget detects the block and keeps streaming through `api.ayooda.live`.
 
+**Inbox notifications — platform sender (optional).** Owners can have hand-offs and new tickets sent to an email address or a Slack channel ([inbox-notifications.md](inbox-notifications.md)). A workspace sends through its own email channel or Slack app. To let workspaces without either send email, give the API one Resend sender. It is not set in this deployment yet:
+
+```bash
+printf '%s' "$RESEND_API_KEY" | gcloud secrets create notification-email-api-key --data-file=-
+gcloud secrets add-iam-policy-binding notification-email-api-key \
+  --member "serviceAccount:961350499645-compute@developer.gserviceaccount.com" --role roles/secretmanager.secretAccessor
+gcloud run services update ayooda-api --region us-central1 \
+  --update-secrets "NOTIFICATION_EMAIL_API_KEY=notification-email-api-key:latest" \
+  --update-env-vars "^|^NOTIFICATION_EMAIL_FROM=Ayooda <notifications@ayooda.live>"
+```
+
+The From domain has to be verified in that Resend account. Without these two variables the "Ayooda" sender is simply not offered; desktop notifications need no configuration.
+
 **Skills — two more env vars (both optional, degrade gracefully rather than blocking boot):**
 - `TAVILY_API_KEY` — the Web Search skill's search provider key. Without it, a search call returns an "unavailable" message to the model instead of results — the turn still completes, it just can't search. Set it once you enable Web Search for any workspace (Core tier and above).
 - `SWEEP_SECRET` — a long random string shared with Cloud Scheduler (see §4e below). Without it, `POST /internal/sweep` rejects every request with `401` — idle conversations never auto-close, `afterConversation` skill hooks (scoring, memory extraction) never run, and expired memory facts never purge.

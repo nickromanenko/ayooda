@@ -70,6 +70,8 @@ mock.module('../langfuse', () => ({ getLangfuse: () => ({ trace: () => traceStub
 mock.module('../gemini', () => ({ LEGACY_MODEL_MAP: {} }))
 mock.module('../embeddings', () => ({ embedText: async () => [0.1, 0.2] }))
 mock.module('../pinecone', () => ({ namespaceFor: () => ({ query: async () => ({ matches: state.matches }) }) }))
+const inboxNotifications: any[] = []
+mock.module('../inbox-notifications', () => ({ notifyInbox: async (input: any) => { inboxNotifications.push(input) } }))
 mock.module('../llm/resolve', () => ({
   resolveAgentRuntime: () => ({ ok: true, runtime: { type: 'gateway', apiKey: 'k' } }),
 }))
@@ -257,6 +259,27 @@ describe('prepareTurn workflow actions', () => {
     expect(state.updates.find((row) => row.path === CONV && row.data.workflowRuleId)?.data.workflowRuleId).toBe('done')
     const assistant = state.added.find((row) => row.path === `${CONV}/messages` && row.data.role === 'assistant')
     expect(assistant?.data.metadata.workflowGraphPath).toEqual(['start', 'check', 'done'])
+  })
+
+  test('an escalation notifies the team, a sandbox escalation does not', async () => {
+    const rule = { name: 'Asks for a person', enabled: true, order: 0, trigger: { type: 'low_confidence' }, action: { type: 'escalate' } }
+    seed({ visitorId: 'v', status: 'bot', timingTrackedAt: new Date(), createdAt: new Date() })
+    state.queries.set(workflowPath, [rule])
+    inboxNotifications.length = 0
+
+    expect(await turn()).toMatchObject({ kind: 'workflow', action: 'escalate', status: 'waiting' })
+    expect(inboxNotifications).toEqual([{
+      workspaceId: 'w', conversationId: 'c', kind: 'handoff', agentId: 'inline',
+      reason: 'Asks for a person', customerMessage: 'are you still there?',
+    }])
+
+    inboxNotifications.length = 0
+    state.docs.set(SANDBOX, { ownerUid: 'u', status: 'bot', createdAt: new Date() })
+    await prepareTurn({
+      workspaceId: 'w', channelId: 'sandbox', conversationId: 's', visitorId: 'u',
+      message: 'are you still there?', channelType: 'sandbox', sandbox: { ownerUid: 'u', allowTools: false },
+    } as any)
+    expect(inboxNotifications).toEqual([])
   })
 
   test('a continuing response prefixes the normal AI turn', async () => {

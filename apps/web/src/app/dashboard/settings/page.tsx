@@ -5,6 +5,7 @@ import { Loader2, Check } from 'lucide-react'
 import { apiRequest } from '@/lib/api'
 import { Loading } from '@/components/dashboard/Loading'
 import { Notice, PageHeader } from '@/components/dashboard/DashboardPrimitives'
+import InboxNotificationSettings from '@/components/dashboard/InboxNotificationSettings'
 
 const inputStyle: React.CSSProperties = {
   width: '100%', padding: '10px 14px',
@@ -142,7 +143,7 @@ export default function SettingsPage() {
 
   return (
     <div style={{ maxWidth: 640, margin: '0 auto' }}>
-      <PageHeader title="Settings" description="Your profile and workspace. Anything that configures an agent lives on that agent." />
+      <PageHeader title="Settings" description="Your profile, workspace and notifications. Anything that configures an agent lives on that agent." />
 
       {error && <Notice title={loadFailed ? 'Settings unavailable' : 'Could not save changes'} action={loadFailed ? <button type="button" className="btn btn-ghost" onClick={() => void load()}>Retry</button> : undefined}>{loadFailed ? 'We could not retrieve your saved profile and workspace values. Nothing has been overwritten.' : error}</Notice>}
 
@@ -173,6 +174,8 @@ export default function SettingsPage() {
           <div><SaveButton saving={savingWs} saved={savedWs} disabled={!workspaceName.trim() || !workspaceDirty} /></div>
         </div>
       </form>}
+
+      {!loadFailed && <InboxNotificationSettings />}
     </div>
   )
 }

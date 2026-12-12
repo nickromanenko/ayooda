@@ -72,6 +72,11 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // Inbox notification destinations and delivery state are owner-managed through the API.
+      match /inboxNotificationSettings/{settingsId} {
+        allow read, write: if false;
+      }
+
       // Ticket records, external-delivery outbox payloads, and counters contain
       // customer data or operational secrets and are served only by the API.
       match /tickets/{ticketId} { allow read, write: if false; }

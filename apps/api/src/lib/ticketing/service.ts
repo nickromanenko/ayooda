@@ -4,6 +4,7 @@ import { validateTicketSubmission, type TicketSubmission } from '@ayooda/shared'
 import { adminDb } from '../firebase-admin'
 import { loadTicketingConfig } from './config'
 import { processTicketDelivery, ticketPayloadHash } from './delivery'
+import { notifyInbox } from '../inbox-notifications'
 
 export interface CreateTicketInput {
   workspaceId: string
@@ -104,5 +105,15 @@ export async function createSupportTicket(input: CreateTicketInput) {
     return { created: true, ticketId: ticketRef.id, ticketNumber: number, deliveryRef: external ? deliveryRef : null }
   })
   if (result.deliveryRef) void processTicketDelivery(result.deliveryRef).catch((error) => console.warn('[tickets] initial delivery failed:', error))
+  // A ticket the agent took from a customer is new to the team; one an operator
+  // files from the Inbox is not.
+  if (result.created && input.createdBy === 'agent') {
+    await notifyInbox({
+      workspaceId: input.workspaceId, conversationId: input.conversationId, kind: 'ticket', agentId: input.agentId,
+      agentName: typeof agent.data()?.name === 'string' && agent.data()!.name ? agent.data()!.name : undefined,
+      ticket: { number: result.ticketNumber, subject: submission.subject, description: submission.description, priority: submission.priority },
+      handedOff: config.afterSubmission === 'handoff',
+    })
+  }
   return { ...result, status: 'open' as const, deliveryState: external ? 'pending' as const : 'not_configured' as const, acknowledgementMessage: config.acknowledgementMessage.replaceAll('{number}', String(result.ticketNumber)) }
 }

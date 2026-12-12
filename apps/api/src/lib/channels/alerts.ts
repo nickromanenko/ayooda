@@ -128,6 +128,20 @@ export function invalidateChannelAlertSettings(workspaceId: string): void {
   settingsCache.delete(workspaceId)
 }
 
+/** The workspace channels that can carry an alert or notification: active email channels and Slack apps. */
+export async function listAlertTransports(workspaceId: string) {
+  const snap = await adminDb.collection(`workspaces/${workspaceId}/channels`).get()
+  const email = snap.docs.filter((doc) => doc.data().type === 'email' && doc.data().isActive !== false).map((doc) => ({
+    id: doc.id,
+    label: String(doc.data().config?.fromAddress ?? doc.data().config?.inboxAddress ?? 'Email channel'),
+  }))
+  const slack = snap.docs.filter((doc) => doc.data().type === 'slack' && doc.data().isActive !== false).map((doc) => ({
+    id: doc.id,
+    label: String(doc.data().slack?.teamName ?? doc.data().config?.teamName ?? 'Slack app'),
+  }))
+  return { email, slack }
+}
+
 function alertCopy(input: {
   kind: ChannelAlertKind
   channelType: string

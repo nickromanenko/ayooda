@@ -56,6 +56,7 @@ import ticketingRoutes from './routes/ticketing'
 import ticketRoutes from './routes/tickets'
 import knowledgeBaseRoutes from './routes/knowledge-base'
 import adminRoutes from './routes/admin'
+import notificationRoutes from './routes/notifications'
 
 app.route('/auth', authRoutes)
 app.route('/workspace', workspaceRoutes)
@@ -91,6 +92,7 @@ app.route('/sms', smsRoutes)
 app.route('/internal', internalRoutes)
 app.route('/copilot', copilotRoutes)
 app.route('/connector-oauth', connectorOAuthRoutes)
+app.route('/notifications', notificationRoutes)
 
 const port = parseInt(process.env.PORT ?? '3001')
 console.log(`API running on http://localhost:${port}`)
