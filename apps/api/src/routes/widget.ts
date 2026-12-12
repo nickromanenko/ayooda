@@ -255,6 +255,8 @@ widget.post('/session', async (c) => {
     sessionToken: session.token,
     expiresAt: session.expiresAt.toISOString(),
     conversationId: existing?.id ?? crypto.randomUUID(),
+    // Lets the widget skip loading history and the live feed for an id nothing is stored under yet.
+    conversationIsNew: !existing,
     identityTrust: customer.trust,
   })
 })

@@ -14,6 +14,7 @@ import { renderMarkdown } from './markdown'
 import { MessageBuffer, type FeedMessage } from './message-buffer'
 import { resolveWidgetLocale, widgetStrings, type WidgetStrings } from './strings'
 import { resolveStreamBase } from './stream-base'
+import { forgetNewConversation, isNewConversation, rememberNewConversation } from './new-conversation'
 import {
   DEFAULT_WIDGET_APPEARANCE, isWidgetHexColor, widgetAccessibleAccent, widgetForeground,
   widgetVisibleOnPath, type WidgetAppearance,
@@ -54,7 +55,7 @@ interface WidgetConfig extends WidgetAppearance {
 
 interface AyoodaUser { id: string; name?: string; email?: string }
 type PendingIdentity = { identityToken: string } | { user: AyoodaUser }
-interface WidgetSession { sessionToken: string; conversationId: string; expiresAt: string; identityTrust: 'unverified' | 'verified' }
+interface WidgetSession { sessionToken: string; conversationId: string; expiresAt: string; identityTrust: 'unverified' | 'verified'; conversationIsNew?: boolean }
 interface StoredIdentitySession { token: string; expiresAt: string; externalIdFingerprint: string }
 interface AyoodaCommandQueue { (...args: unknown[]): void; q?: unknown[][] }
 
@@ -98,9 +99,15 @@ function getVisitorId(): string {
   return id
 }
 
+const conversationKey = () => `ayooda_conv_${CHANNEL_ID}`
+
 function getConversationId(config: WidgetConfig): string {
-  if (config.conversationPersistence === 'fresh') return crypto.randomUUID()
-  const key = `ayooda_conv_${CHANNEL_ID}`
+  if (config.conversationPersistence === 'fresh') {
+    const fresh = crypto.randomUUID()
+    rememberNewConversation(fresh)
+    return fresh
+  }
+  const key = conversationKey()
   const storage = config.conversationPersistence === 'visitor' ? localStorage : sessionStorage
   let id = storage.getItem(key)
   if (config.conversationPersistence === 'visitor') {
@@ -110,6 +117,7 @@ function getConversationId(config: WidgetConfig): string {
   if (!id) {
     id = crypto.randomUUID()
     storage.setItem(key, id)
+    rememberNewConversation(id, storage, key)
     if (config.conversationPersistence === 'visitor') {
       localStorage.setItem(`${key}_expires`, String(Date.now() + config.persistenceDays * 86_400_000))
     }
@@ -119,9 +127,10 @@ function getConversationId(config: WidgetConfig): string {
 
 function createConversationId(config: WidgetConfig): string {
   const id = crypto.randomUUID()
+  rememberNewConversation(id, identityStorage(config), conversationKey())
   if (config.conversationPersistence !== 'fresh') {
     const storage = config.conversationPersistence === 'visitor' ? localStorage : sessionStorage
-    const key = `ayooda_conv_${CHANNEL_ID}`
+    const key = conversationKey()
     storage.setItem(key, id)
     if (config.conversationPersistence === 'visitor') {
       localStorage.setItem(`${key}_expires`, String(Date.now() + config.persistenceDays * 86_400_000))
@@ -241,9 +250,12 @@ async function createIdentitySession(identity: PendingIdentity, resumeToken?: st
   })
   const payload = await res.json().catch(() => ({})) as WidgetSession & { error?: string }
   if (!res.ok) throw new Error(payload.error ?? 'Could not identify this customer.')
+  // The server issued an id for a customer with no conversation yet: nothing to load for it.
+  if (payload.conversationIsNew) rememberNewConversation(payload.conversationId)
   return payload
 }
 
+/** Where this widget keeps the visitor's session and conversation, or null when it starts fresh on every load. */
 function identityStorage(config: WidgetConfig): Storage | null {
   if (config.conversationPersistence === 'fresh') return null
   return config.conversationPersistence === 'visitor' ? localStorage : sessionStorage
@@ -1295,6 +1307,14 @@ class AyoodaWidget {
   }
 
   private async loadHistory() {
+    if (isNewConversation(this.conversationId, identityStorage(this.config), conversationKey())) {
+      // Generated in this browser and never sent: the server has no history or
+      // feed for it yet, so asking would only log two 404s in the host page.
+      this.feedSuspended = true
+      this.appendBotMessage(this.config.welcomeMessage, true)
+      this.updateTopicStartersVisibility()
+      return
+    }
     try {
       const history = await fetchHistory(this.conversationId, this.visitorId, this.sessionToken)
       if (!history?.messages.length) {
@@ -1719,6 +1739,7 @@ class AyoodaWidget {
     this.shadow.querySelector('#composer')?.classList.remove('has-content')
 
     this.hasConversationActivity = true
+    forgetNewConversation(this.conversationId, identityStorage(this.config), conversationKey())
     this.updateTopicStartersVisibility()
     if (appendUser) this.appendMessage(text, 'user', false, { createdAt: new Date().toISOString() })
     const startedKey = `ayooda_started_${this.conversationId}`
