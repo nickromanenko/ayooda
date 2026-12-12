@@ -129,7 +129,7 @@ gcloud run services update ayooda-api --region us-central1 \
   --update-env-vars "^|^NOTIFICATION_EMAIL_FROM=Ayooda <notifications@ayooda.live>"
 ```
 
-The From domain has to be verified in that Resend account. Without these two variables the "Ayooda" sender is simply not offered; desktop notifications need no configuration.
+The From domain has to be verified in that Resend account. This sender only emails the verified sign-in address of someone in the workspace, 30 times an hour per workspace. Without these two variables the "Ayooda" sender is simply not offered; desktop notifications need no configuration.
 
 **Skills — two more env vars (both optional, degrade gracefully rather than blocking boot):**
 - `TAVILY_API_KEY` — the Web Search skill's search provider key. Without it, a search call returns an "unavailable" message to the model instead of results — the turn still completes, it just can't search. Set it once you enable Web Search for any workspace (Core tier and above).

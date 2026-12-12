@@ -12,7 +12,7 @@
  * document for the owner to see, not retried.
  */
 import { isEmailAddress } from '@ayooda/shared'
-import { adminDb } from './firebase-admin'
+import { adminAuth, adminDb } from './firebase-admin'
 import { decryptSecret } from './crypto'
 import { sendEmail } from './email/client'
 import { sendSlackMessage } from './slack/client'
@@ -127,6 +127,77 @@ export function validateInboxNotificationSettings(value: unknown):
   return { ok: true, value: settings }
 }
 
+/**
+ * The platform sender mails from the deployment's own domain, and anyone can
+ * sign up and become a workspace owner. Two rules keep it from being a relay
+ * for mail to strangers: it only writes to a teammate's verified sign-in
+ * address (platformRecipientAllowed), and each workspace gets a small hourly
+ * budget.
+ */
+const PLATFORM_EMAILS_PER_HOUR = 30
+const HOUR_MS = 60 * 60 * 1000
+const TESTS_PER_WINDOW = 5
+const TEST_WINDOW_MS = 10 * 60 * 1000
+
+/**
+ * A sliding-window limiter with its own window. (lib/rate-limit shares one
+ * sweep across callers and assumes they all use the same window, so an hourly
+ * budget cannot live there.) Per instance, like that one.
+ */
+export function createSendLimiter(limit: number, windowMs: number): (key: string, now?: number) => boolean {
+  const sent = new Map<string, number[]>()
+  return (key, now = Date.now()) => {
+    const live = (sent.get(key) ?? []).filter((time) => time > now - windowMs)
+    if (live.length >= limit) {
+      sent.set(key, live)
+      return false
+    }
+    live.push(now)
+    sent.set(key, live)
+    return true
+  }
+}
+
+const platformEmailAllowed = createSendLimiter(PLATFORM_EMAILS_PER_HOUR, HOUR_MS)
+/** Whether this workspace may send another test notification now; counts the attempt. */
+export const inboxTestAllowed = createSendLimiter(TESTS_PER_WINDOW, TEST_WINDOW_MS)
+
+export const PLATFORM_RECIPIENT_ERROR = 'The Ayooda sender can only email the verified sign-in address of someone in this workspace. Use that address, or send with your own email channel.'
+
+export interface PlatformRecipientLookups {
+  /** The account that signs in with this address, or null. */
+  userByEmail(address: string): Promise<{ uid: string; emailVerified: boolean } | null>
+  /** The workspace that account belongs to, or null. */
+  workspaceOf(uid: string): Promise<string | null>
+}
+
+const liveRecipientLookups: PlatformRecipientLookups = {
+  async userByEmail(address) {
+    try {
+      const user = await adminAuth.getUserByEmail(address)
+      return { uid: user.uid, emailVerified: user.emailVerified }
+    } catch {
+      return null
+    }
+  },
+  async workspaceOf(uid) {
+    const snap = await adminDb.doc(`users/${uid}`).get()
+    const workspaceId = snap.data()?.workspaceId
+    return typeof workspaceId === 'string' ? workspaceId : null
+  },
+}
+
+/** Whether the platform sender may write to this address on behalf of this workspace. */
+export async function platformRecipientAllowed(
+  workspaceId: string,
+  address: string,
+  lookups: PlatformRecipientLookups = liveRecipientLookups,
+): Promise<boolean> {
+  const user = await lookups.userByEmail(address.trim().toLowerCase())
+  if (!user?.emailVerified) return false
+  return await lookups.workspaceOf(user.uid) === workspaceId
+}
+
 /** The deployment-wide email sender, when one is configured. */
 export function platformEmailSender(env: Record<string, string | undefined> = process.env): { apiKey: string; from: string } | null {
   const apiKey = env.NOTIFICATION_EMAIL_API_KEY?.trim()
@@ -149,6 +220,15 @@ export async function loadInboxNotificationSettings(workspaceId: string): Promis
 
 export function invalidateInboxNotificationSettings(workspaceId: string): void {
   settingsCache.delete(workspaceId)
+}
+
+/**
+ * Slack reads `<…>` in message text as links and mentions (`<!channel>`,
+ * `<https://…|label>`). The text quotes what a customer typed, so those
+ * characters are escaped the way Slack documents for literal text.
+ */
+export function escapeSlackText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
 function escapeHtml(value: unknown): string {
@@ -208,6 +288,8 @@ export function inboxNotificationCopy(content: InboxNotificationContent): { subj
 export interface InboxNotificationTransports {
   /** Resolve the Resend key and From address for the configured email transport. */
   emailTransport(workspaceId: string, transportChannelId: string): Promise<{ apiKey: string; from: string }>
+  /** Whether the platform sender may write to this address for this workspace. */
+  platformRecipientAllowed(workspaceId: string, address: string): Promise<boolean>
   /** Resolve the bot token of the configured Slack app. */
   slackToken(workspaceId: string, transportChannelId: string): Promise<string>
   sendEmail: typeof sendEmail
@@ -219,6 +301,9 @@ const liveTransports: InboxNotificationTransports = {
     if (transportChannelId === PLATFORM_EMAIL_TRANSPORT) {
       const platform = platformEmailSender()
       if (!platform) throw new Error('The platform email sender is not configured.')
+      if (!platformEmailAllowed(workspaceId)) {
+        throw new Error('The Ayooda sender reached its hourly limit for this workspace.')
+      }
       return platform
     }
     const transport = await adminDb.doc(`workspaces/${workspaceId}/channels/${transportChannelId}`).get()
@@ -232,6 +317,7 @@ const liveTransports: InboxNotificationTransports = {
     if (!transport.exists || data?.type !== 'slack' || data.isActive === false) throw new Error('Configured notification Slack app is unavailable.')
     return decryptSecret(String(data.slackBotTokenEnc ?? ''))
   },
+  platformRecipientAllowed: (workspaceId, address) => platformRecipientAllowed(workspaceId, address),
   sendEmail,
   sendSlackMessage: (token, channel, text) => sendSlackMessage(token, channel, text),
 }
@@ -247,6 +333,11 @@ export async function dispatchInboxNotification(
   const deliveries: Promise<void>[] = []
   if (settings.email.enabled) {
     deliveries.push((async () => {
+      // Checked again at send time: the recipient may have left the workspace since the policy was saved.
+      if (settings.email.transportChannelId === PLATFORM_EMAIL_TRANSPORT
+        && !await transports.platformRecipientAllowed(workspaceId, settings.email.address)) {
+        throw new Error(PLATFORM_RECIPIENT_ERROR)
+      }
       const transport = await transports.emailTransport(workspaceId, settings.email.transportChannelId)
       await transports.sendEmail({ ...transport, to: settings.email.address, subject: copy.subject, text: copy.text, html: copy.html })
     })())
@@ -254,7 +345,7 @@ export async function dispatchInboxNotification(
   if (settings.slack.enabled) {
     deliveries.push((async () => {
       const token = await transports.slackToken(workspaceId, settings.slack.transportChannelId)
-      await transports.sendSlackMessage(token, settings.slack.destination, `*${copy.subject}*\n${copy.text}`)
+      await transports.sendSlackMessage(token, settings.slack.destination, `*${escapeSlackText(copy.subject)}*\n${escapeSlackText(copy.text)}`)
     })())
   }
   const results = await Promise.allSettled(deliveries)

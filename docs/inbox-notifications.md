@@ -56,6 +56,15 @@ NOTIFICATION_EMAIL_FROM      # e.g. "Ayooda <notifications@your-domain>", on a d
 
 With both set, "Ayooda" appears under **Send with** for every workspace. With either missing, the option is not offered and a policy that points at it records a failed delivery.
 
+This sender mails from the deployment's domain, and anyone can sign up and own a workspace, so it is fenced in:
+
+- It writes only to the **verified sign-in address of someone in the workspace** (`platformRecipientAllowed`): the address must belong to a Firebase Auth user with `emailVerified` whose `users/{uid}.workspaceId` is this workspace. This is checked when the policy is saved and again on every send. Google sign-in addresses are verified; a password account's address is not, because Ayooda has no email-verification step, so such an owner sends with their own email channel or Slack.
+- Each workspace may send 30 platform emails an hour (per API instance). A workspace's own email channel and Slack app have no such limits: they send from the workspace's own account.
+
+## Safety of the content
+
+The message quotes what a customer typed. For email it is HTML-escaped. For Slack, `&`, `<` and `>` are escaped (`escapeSlackText`), so a customer cannot plant a link or an `@channel` mention in the team's channel. **Send test** is limited to 5 per workspace in 10 minutes.
+
 ## API
 
 All three routes require an owner.
@@ -64,6 +73,6 @@ All three routes require an owner.
 |--------|------|-------------|
 | GET | `/notifications/inbox` | The policy (with defaults filled in), the usable senders and the last delivery |
 | PUT | `/notifications/inbox` | Replace the policy; `400` when a destination is invalid or its sender is unavailable |
-| POST | `/notifications/inbox/test` | Send a sample to the saved destinations; `502` when nothing was delivered |
+| POST | `/notifications/inbox/test` | Send a sample to the saved destinations; `502` when nothing was delivered, `429` after 5 tests in 10 minutes |
 
 The settings document is written only by the API. `firestore.rules` denies clients any access to it.

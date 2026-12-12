@@ -4,12 +4,16 @@ mock.module('./firebase-admin', () => ({ adminDb: {}, adminAuth: {}, adminBucket
 
 const {
   PLATFORM_EMAIL_TRANSPORT,
+  PLATFORM_RECIPIENT_ERROR,
+  createSendLimiter,
   defaultInboxNotificationSettings,
   dispatchInboxNotification,
+  escapeSlackText,
   inboxDashboardUrl,
   inboxNotificationCopy,
   normalizeInboxNotificationSettings,
   platformEmailSender,
+  platformRecipientAllowed,
   validateInboxNotificationSettings,
   wantsInboxNotification,
 } = await import('./inbox-notifications')
@@ -137,6 +141,7 @@ describe('dispatchInboxNotification', () => {
     const slack: any[] = []
     const result = await dispatchInboxNotification('w', settings, handoff, {
       emailTransport: async (workspaceId, id) => ({ apiKey: `key-${workspaceId}-${id}`, from: 'alerts@example.com' }),
+      platformRecipientAllowed: async () => true,
       slackToken: async () => 'xoxb',
       sendEmail: async (input) => { emails.push(input) },
       sendSlackMessage: async (token, channel, text) => { slack.push({ token, channel, text }) },
@@ -152,6 +157,7 @@ describe('dispatchInboxNotification', () => {
     let slackSent = false
     const result = await dispatchInboxNotification('w', settings, handoff, {
       emailTransport: async () => { throw new Error('Configured notification email channel is unavailable.') },
+      platformRecipientAllowed: async () => true,
       slackToken: async () => 'xoxb',
       sendEmail: async () => {},
       sendSlackMessage: async () => { slackSent = true },
@@ -160,10 +166,52 @@ describe('dispatchInboxNotification', () => {
     expect(result).toEqual({ delivered: 1, failed: 1, detail: 'Configured notification email channel is unavailable.' })
   })
 
+  test('the platform sender refuses an address that is not a verified teammate', async () => {
+    let emailed = false
+    const result = await dispatchInboxNotification('w', settings, handoff, {
+      emailTransport: async () => ({ apiKey: 'k', from: 'alerts@example.com' }),
+      platformRecipientAllowed: async () => false,
+      slackToken: async () => 'xoxb',
+      sendEmail: async () => { emailed = true },
+      sendSlackMessage: async () => {},
+    })
+    expect(emailed).toBe(false)
+    expect(result).toEqual({ delivered: 1, failed: 1, detail: PLATFORM_RECIPIENT_ERROR })
+  })
+
+  test('a workspace email channel may write to any address', async () => {
+    const own = normalizeInboxNotificationSettings({ ...valid, email: { enabled: true, address: 'support@customer.example', transportChannelId: 'ch1' } })
+    const emails: any[] = []
+    const result = await dispatchInboxNotification('w', own, handoff, {
+      emailTransport: async () => ({ apiKey: 'k', from: 'help@customer.example' }),
+      platformRecipientAllowed: async () => { throw new Error('must not be asked') },
+      slackToken: async () => 'xoxb',
+      sendEmail: async (input) => { emails.push(input) },
+      sendSlackMessage: async () => {},
+    })
+    expect(result).toEqual({ delivered: 1, failed: 0, detail: null })
+    expect(emails[0].to).toBe('support@customer.example')
+  })
+
+  test('what the customer typed cannot become a Slack link or mention', async () => {
+    const slack: string[] = []
+    await dispatchInboxNotification('w', settings, { ...handoff, customerName: '<!channel>', customerMessage: 'see <https://evil.example|your invoice> & reply' }, {
+      emailTransport: async () => ({ apiKey: 'k', from: 'alerts@example.com' }),
+      platformRecipientAllowed: async () => true,
+      slackToken: async () => 'xoxb',
+      sendEmail: async () => {},
+      sendSlackMessage: async (_token, _channel, text) => { slack.push(text) },
+    })
+    expect(slack[0]).not.toContain('<')
+    expect(slack[0]).not.toContain('>')
+    expect(slack[0]).toContain('&lt;!channel&gt;')
+    expect(slack[0]).toContain('see &lt;https://evil.example|your invoice&gt; &amp; reply')
+  })
+
   test('sends nothing when no destination is enabled', async () => {
     const off = normalizeInboxNotificationSettings({ ...valid, email: { ...valid.email, enabled: false } })
     const fail = async () => { throw new Error('must not be called') }
-    const result = await dispatchInboxNotification('w', off, handoff, { emailTransport: fail, slackToken: fail, sendEmail: fail, sendSlackMessage: fail })
+    const result = await dispatchInboxNotification('w', off, handoff, { emailTransport: fail, platformRecipientAllowed: fail, slackToken: fail, sendEmail: fail, sendSlackMessage: fail })
     expect(result).toEqual({ delivered: 0, failed: 0, detail: null })
   })
 })
@@ -187,5 +235,58 @@ describe('wantsInboxNotification', () => {
     expect(wantsInboxNotification({ ...policy, enabled: false }, 'handoff')).toBe(false)
     expect(wantsInboxNotification({ ...policy, email: { ...policy.email, enabled: false } }, 'handoff')).toBe(false)
     expect(wantsInboxNotification(defaultInboxNotificationSettings(), 'handoff')).toBe(false)
+  })
+})
+
+describe('escapeSlackText', () => {
+  test('escapes the three characters Slack treats as markup', () => {
+    expect(escapeSlackText('a < b > c & d')).toBe('a &lt; b &gt; c &amp; d')
+    expect(escapeSlackText('&lt;')).toBe('&amp;lt;')
+    expect(escapeSlackText('plain text')).toBe('plain text')
+  })
+})
+
+describe('platformRecipientAllowed', () => {
+  const lookups = (user: { uid: string; emailVerified: boolean } | null, workspaceId: string | null) => ({
+    asked: [] as string[],
+    async userByEmail(address: string) { this.asked.push(address); return user },
+    async workspaceOf() { return workspaceId },
+  })
+
+  test('allows a verified sign-in address of a teammate', async () => {
+    const deps = lookups({ uid: 'u1', emailVerified: true }, 'w')
+    expect(await platformRecipientAllowed('w', ' Owner@Example.com ', deps)).toBe(true)
+    expect(deps.asked).toEqual(['owner@example.com'])
+  })
+
+  test('refuses an address nobody signs in with', async () => {
+    expect(await platformRecipientAllowed('w', 'stranger@example.com', lookups(null, null))).toBe(false)
+  })
+
+  test('refuses an unverified address, which anyone could have signed up with', async () => {
+    expect(await platformRecipientAllowed('w', 'victim@example.com', lookups({ uid: 'u1', emailVerified: false }, 'w'))).toBe(false)
+  })
+
+  test('refuses a verified user of another workspace', async () => {
+    expect(await platformRecipientAllowed('w', 'other@example.com', lookups({ uid: 'u2', emailVerified: true }, 'other'))).toBe(false)
+  })
+})
+
+describe('createSendLimiter', () => {
+  test('allows the limit inside the window, per key, and recovers after it', () => {
+    const allowed = createSendLimiter(2, 1000)
+    expect(allowed('w', 0)).toBe(true)
+    expect(allowed('w', 100)).toBe(true)
+    expect(allowed('w', 200)).toBe(false)
+    expect(allowed('other', 200)).toBe(true)
+    expect(allowed('w', 1001)).toBe(true)
+    expect(allowed('w', 1050)).toBe(false)
+  })
+
+  test('a refused attempt does not extend the wait', () => {
+    const allowed = createSendLimiter(1, 1000)
+    expect(allowed('w', 0)).toBe(true)
+    expect(allowed('w', 900)).toBe(false)
+    expect(allowed('w', 1001)).toBe(true)
   })
 })

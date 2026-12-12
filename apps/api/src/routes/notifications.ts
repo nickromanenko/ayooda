@@ -4,9 +4,12 @@ import { requireAuth, requireOwner, type AuthVariables } from '../middleware/aut
 import { listAlertTransports } from '../lib/channels/alerts'
 import {
   PLATFORM_EMAIL_TRANSPORT,
+  PLATFORM_RECIPIENT_ERROR,
+  inboxTestAllowed,
   invalidateInboxNotificationSettings,
   loadInboxNotificationSettings,
   platformEmailSender,
+  platformRecipientAllowed,
   sendTestInboxNotification,
   validateInboxNotificationSettings,
   type InboxNotificationSettings,
@@ -37,12 +40,19 @@ async function transportsFor(workspaceId: string) {
   }
 }
 
-function unavailableTransport(settings: InboxNotificationSettings, transports: Awaited<ReturnType<typeof transportsFor>>): string | null {
+/** Why the policy cannot be used as it stands, or null when it can. */
+async function unusablePolicy(workspaceId: string, settings: InboxNotificationSettings): Promise<string | null> {
+  const transports = await transportsFor(workspaceId)
   if (settings.email.enabled && !transports.email.some((transport) => transport.id === settings.email.transportChannelId)) {
     return 'The selected email sender is unavailable.'
   }
   if (settings.slack.enabled && !transports.slack.some((transport) => transport.id === settings.slack.transportChannelId)) {
     return 'The selected Slack app is unavailable.'
+  }
+  // The platform sender mails from Ayooda's domain, so it writes only to teammates.
+  if (settings.email.enabled && settings.email.transportChannelId === PLATFORM_EMAIL_TRANSPORT
+    && !await platformRecipientAllowed(workspaceId, settings.email.address)) {
+    return PLATFORM_RECIPIENT_ERROR
   }
   return null
 }
@@ -84,8 +94,8 @@ notifications.put('/inbox', async (c) => {
   const workspaceId = c.get('workspaceId')
   const result = validateInboxNotificationSettings(await c.req.json().catch(() => null))
   if (!result.ok) return c.json({ error: result.error }, 400)
-  const unavailable = unavailableTransport(result.value, await transportsFor(workspaceId))
-  if (unavailable) return c.json({ error: unavailable }, 400)
+  const unusable = await unusablePolicy(workspaceId, result.value)
+  if (unusable) return c.json({ error: unusable }, 400)
 
   await adminDb.doc(`workspaces/${workspaceId}/inboxNotificationSettings/default`).set({
     ...result.value,
@@ -99,13 +109,16 @@ notifications.put('/inbox', async (c) => {
 /** POST /notifications/inbox/test — send a sample notification to the saved destinations. */
 notifications.post('/inbox/test', async (c) => {
   const workspaceId = c.get('workspaceId')
+  if (!inboxTestAllowed(workspaceId)) {
+    return c.json({ error: 'Too many test notifications. Try again in a few minutes.' }, 429)
+  }
   invalidateInboxNotificationSettings(workspaceId)
   const settings = await loadInboxNotificationSettings(workspaceId)
   if (!settings.email.enabled && !settings.slack.enabled) {
     return c.json({ error: 'Save at least one notification destination first.' }, 400)
   }
-  const unavailable = unavailableTransport(settings, await transportsFor(workspaceId))
-  if (unavailable) return c.json({ error: unavailable }, 400)
+  const unusable = await unusablePolicy(workspaceId, settings)
+  if (unusable) return c.json({ error: unusable }, 400)
   const delivery = await sendTestInboxNotification(workspaceId, settings)
   if (delivery.delivered === 0) return c.json({ error: delivery.detail ?? 'The test notification could not be delivered.' }, 502)
   return c.json(delivery)

@@ -31,6 +31,9 @@ type TeamResponse = {
   lastDelivery: LastDelivery | null
 }
 
+/** `transportChannelId` of the deployment's own sender (PLATFORM_EMAIL_TRANSPORT in the API). */
+const PLATFORM_SENDER = 'platform'
+
 const DESKTOP_DESCRIPTIONS = {
   unsupported: 'This browser cannot show desktop notifications.',
   blocked: 'Notifications are blocked for this site. Allow them in the browser’s site settings, then switch this on.',
@@ -226,6 +229,7 @@ export default function InboxNotificationSettings() {
             {settings.email.enabled && <div className={styles.destinationFields}>
               <label className={styles.field}><span className={styles.fieldLabel}>Recipient</span><input className={styles.input} type="email" autoComplete="email" value={settings.email.address} disabled={off} onChange={(event) => update((current) => ({ ...current, email: { ...current.email, address: event.target.value } }))} /></label>
               <div className={styles.field}><span className={styles.fieldLabel}>Send with</span><AppSelect ariaLabel="Email sender" value={settings.email.transportChannelId} disabled={off} onChange={(value) => update((current) => ({ ...current, email: { ...current.email, transportChannelId: value } }))} options={team.transports.email.map((transport) => ({ value: transport.id, label: transport.label }))} /></div>
+              {settings.email.transportChannelId === PLATFORM_SENDER && <p className={styles.fieldsHint}>Ayooda only emails the verified sign-in address of someone in this workspace. To notify any other address, send with your own email channel.</p>}
             </div>}
           </div>
 
