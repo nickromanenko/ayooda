@@ -23,9 +23,6 @@ importers:
       '@ayooda/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@google/generative-ai':
-        specifier: ^0.15.0
-        version: 0.15.0
       '@modelcontextprotocol/sdk':
         specifier: ^1.30.0
         version: 1.30.0(zod@4.4.3)
@@ -66,9 +63,6 @@ importers:
       '@ayooda/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@google/generative-ai':
-        specifier: ^0.15.0
-        version: 0.15.0
       '@pinecone-database/pinecone':
         specifier: ^3.0.0
         version: 3.0.3
@@ -951,10 +945,6 @@ packages:
   '@google-cloud/storage@7.19.0':
     resolution: {integrity: sha512-n2FjE7NAOYyshogdc7KQOl/VZb4sneqPjWouSyia9CMDdMhRX5+RIbqalNmC7LOLzuLAN89VlF2HvG8na9G+zQ==}
     engines: {node: '>=14'}
-
-  '@google/generative-ai@0.15.0':
-    resolution: {integrity: sha512-zs37judcTYFJf1U7tnuqnh7gdzF6dcWj9pNRxjA5JTONRoiQ0htrRdbefRFiewOIfXwhun5t9hbd2ray7812eQ==}
-    engines: {node: '>=18.0.0'}
 
   '@grpc/grpc-js@1.14.3':
     resolution: {integrity: sha512-Iq8QQQ/7X3Sac15oB6p0FmUg/klxQvXLeileoqrTRGJYLV+/9tubbr9ipz0GKHjmXVsgFPo/+W+2cA8eNcR+XA==}
@@ -5608,8 +5598,6 @@ snapshots:
       - encoding
       - supports-color
     optional: true
-
-  '@google/generative-ai@0.15.0': {}
 
   '@grpc/grpc-js@1.14.3':
     dependencies:

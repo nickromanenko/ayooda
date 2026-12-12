@@ -8,6 +8,7 @@
 
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
+import { widgetStreamUrl } from '../lib/widget-stream'
 import { FieldValue } from 'firebase-admin/firestore'
 import { adminDb } from '../lib/firebase-admin'
 import { canHideBranding } from '../lib/channels/branding'
@@ -91,6 +92,18 @@ async function resolveIdentity(
 }
 
 // ---------------------------------------------------------------------------
+// GET /widget/ping
+// ---------------------------------------------------------------------------
+
+// The widget calls this on the streaming host (WIDGET_STREAM_URL) before it
+// moves its streams there, to learn whether the host page's network and
+// Content-Security-Policy let it through.
+widget.get('/ping', (c) => {
+  c.header('Cache-Control', 'no-store')
+  return c.json({ ok: true })
+})
+
+// ---------------------------------------------------------------------------
 // GET /widget/config/:channelId
 // ---------------------------------------------------------------------------
 
@@ -99,7 +112,8 @@ widget.get('/config/:channelId', async (c) => {
   const channelDoc = await findChannel(channelId)
   if (!channelDoc) return c.json({ error: 'Channel not found' }, 404)
   const data = channelDoc.data()
-  if (data.isActive === false) return c.json({ error: 'This widget is paused.' }, 404)
+  // `code` lets the widget tell a deliberate pause from a broken install and stay silent.
+  if (data.isActive === false) return c.json({ error: 'This widget is paused.', code: 'paused' }, 404)
   if (!domainAllowed(c, data)) return c.json({ error: 'This widget is not allowed on this domain.' }, 403)
   const config = { ...DEFAULT_WIDGET_APPEARANCE, ...(data.config ?? {}) }
   const originHeader = c.req.header('origin') ?? c.req.header('referer')
@@ -167,6 +181,7 @@ widget.get('/config/:channelId', async (c) => {
     agentPhotoURL,
     showBranding,
     allowedDomains: undefined,
+    streamUrl: widgetStreamUrl(),
     identityVerification: {
       enabled: Boolean(data.identityVerification?.enabled),
       requireAuthentication: Boolean(data.identityVerification?.requireAuthentication),
@@ -467,7 +482,9 @@ widget.get('/conversations/:conversationId/messages', async (c) => {
 // GET /widget/conversations/:conversationId/events
 // ---------------------------------------------------------------------------
 
-const HEARTBEAT_MS = 25_000
+// Well under the server's idle timeout (see index.ts) and the idle timeouts of
+// proxies in between, so a quiet conversation keeps its connection.
+const HEARTBEAT_MS = 15_000
 
 widget.get('/conversations/:conversationId/events', async (c) => {
   c.header('Cache-Control', 'no-store')
@@ -563,6 +580,9 @@ widget.get('/conversations/:conversationId/events', async (c) => {
     stream.onAbort(cleanup)
 
     try {
+      // An immediate frame makes every hop send the response headers now, so
+      // the browser reports the feed as open instead of waiting for a message.
+      await stream.writeSSE({ event: 'ping', data: '' })
       while (!closed) {
         await stream.sleep(HEARTBEAT_MS)
         if (closed) break

@@ -18,3 +18,4 @@ export {
   knowledgeSyncRetryAt,
   nextKnowledgeSyncAt,
 } from '../../../packages/shared/src/knowledge-sync'
+export { embedTexts } from '../../../packages/shared/src/embeddings'

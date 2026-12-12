@@ -314,7 +314,7 @@ function ContentSettings({ draft, setDraft, errors, agentId, agentName }: Settin
       {draft.topicStarters.length < MAX_WIDGET_TOPIC_STARTERS && <button id={draft.topicStarters.length === 0 ? 'w-topic-starter' : undefined} type="button" onClick={() => setDraft({ ...draft, topicStarters: [...draft.topicStarters, ''] })} className="btn btn-ghost" style={{ minHeight: 40, marginTop: 8, padding: '0 11px', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={13} /> Add question</button>}
       <FieldError id="w-topic-starter-error">{errors.topicStarters}</FieldError>
     </div>
-    <div style={group}><label style={fieldLabel}>Interface language</label><AppSelect ariaLabel="Interface language" value={draft.locale} onChange={(value) => setDraft({ ...draft, locale: value as Appearance['locale'] })} options={WIDGET_LOCALES.map((locale) => ({ value: locale, label: ({ auto: 'Automatic', en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português', ar: 'العربية' } as const)[locale] }))} /><p style={help}>Built-in controls are translated. Your custom text stays exactly as entered.</p></div>
+    <div style={group}><label style={fieldLabel}>Interface language</label><AppSelect ariaLabel="Interface language" value={draft.locale} onChange={(value) => setDraft({ ...draft, locale: value as Appearance['locale'] })} options={WIDGET_LOCALES.map((locale) => ({ value: locale, label: ({ auto: 'Automatic', en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português', pl: 'Polski', uk: 'Українська', ar: 'العربية' } as const)[locale] }))} /><p style={help}>Built-in controls are translated. Your custom text stays exactly as entered.</p></div>
     <LocalizedContentSettings draft={draft} setDraft={setDraft} />
   </>
 }
@@ -322,7 +322,7 @@ function ContentSettings({ draft, setDraft, errors, agentId, agentName }: Settin
 function LocalizedContentSettings({ draft, setDraft }: Pick<SettingsProps, 'draft' | 'setDraft'>) {
   const [locale, setLocale] = useState<WidgetContentLocale>('es')
   const values = draft.localizedContent?.[locale] ?? {}
-  const names: Record<WidgetContentLocale, string> = { en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português', ar: 'العربية' }
+  const names: Record<WidgetContentLocale, string> = { en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português', pl: 'Polski', uk: 'Українська', ar: 'العربية' }
   type LocalizedField = 'headerTitle' | 'statusText' | 'welcomeMessage' | 'inputPlaceholder' | 'launcherGreeting' | 'privacyNotice'
   const fields: Array<{ key: LocalizedField; label: string; placeholder: string; max: number }> = [
     { key: 'headerTitle', label: 'Header title', placeholder: draft.headerTitle || 'Use default title', max: MAX_WIDGET_COPY_CHARS },

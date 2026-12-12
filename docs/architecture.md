@@ -63,7 +63,7 @@ Ayooda is a multi-tenant SaaS platform that lets companies deploy an AI-powered 
                ┌───────────────┼───────────────┐
                ▼               ▼               ▼
         ┌────────────┐  ┌────────────┐  ┌────────────┐
-        │  Pinecone  │  │ Gemini API │  │ OpenRouter │
+        │  Pinecone  │  │ AI Gateway │  │ OpenRouter │
         │            │  │            │  │            │
         │ Vector DB  │  │ Embeddings │  │ Chat LLMs  │
         │ Per-workspace  gemini-      │  │ (Gemini /  │
@@ -130,7 +130,7 @@ A Cloud Run Job (not a continuous service) triggered by the main API. Now a gene
 - **Scraping**: Puppeteer + crawlee for multi-page crawl (`webpage` mode)
 - **File text extraction**: pdf-parse (PDF), mammoth (DOCX), UTF-8 read (txt/csv/md) (`file` mode)
 - **Chunking**: Recursive text splitter (~500 tokens, 50-token overlap)
-- **Embeddings**: Google `gemini-embedding-001` via `@google/generative-ai` (768-dim via `outputDimensionality`)
+- **Embeddings**: `google/gemini-embedding-001` at 768 dimensions through the Vercel AI Gateway (`embedTexts` in `packages/shared/src/embeddings.ts`, the same function the API embeds questions with)
 - **Vector storage**: Pinecone client
 
 ### packages/shared — TypeScript Types
@@ -279,7 +279,7 @@ workspaces/
 
 - **Index**: One index per Ayooda environment (`ayooda-prod`, `ayooda-dev`)
 - **Namespace**: One namespace per workspace — `workspace_{workspaceId}`
-- **Dimensions**: 768 (Google `gemini-embedding-001`, truncated via `outputDimensionality`)
+- **Dimensions**: 768 (`google/gemini-embedding-001` through the AI Gateway, `dimensions: 768`; the vectors equal the ones the direct Gemini API produced, so older documents need no re-indexing)
 - **Metric**: cosine
 
 Vector metadata per chunk:
@@ -336,7 +336,8 @@ Vector metadata per chunk:
 |--------|------|-------------|
 | GET | `/widget/config/:agentId` | Fetch agent appearance config for widget |
 | POST | `/widget/chat` | Send message, receive AI response as an SSE stream (`chunk` / `done` / `error` events); gated for new conversations, see [Billing](#billing) |
-| GET | `/widget/conversations/:id/events` | SSE feed of operator messages + status changes; requires `channelId` & `visitorId` query params |
+| GET | `/widget/conversations/:id/events` | SSE feed of operator messages + status changes; requires `channelId` & `visitorId` query params. Sends a `ping` frame on connect and every 15 s |
+| GET | `/widget/ping` | Reachability probe the widget sends to the streaming host before using it |
 | POST | `/telegram/webhook/:channelId` | Inbound Telegram updates; authenticated by matching the `X-Telegram-Bot-Api-Secret-Token` header to the channel's stored webhook secret via a constant-time compare — `401` on mismatch, otherwise always `200` (so Telegram never retry-storms) |
 | POST | `/billing/webhook` | Stripe webhook, signature-verified — syncs `subscription` state to Firestore |
 
@@ -362,7 +363,7 @@ POST /widget/chat
        │       or platform OPENROUTER_API_KEY (Gemini-family models only) — no key
        │       available → pre-stream JSON 502
        │
-       ├─ 3. Embed message → Google gemini-embedding-001 (768-dim vector via outputDimensionality)
+       ├─ 3. Embed message → google/gemini-embedding-001 via the AI Gateway (768-dim vector)
        │
        ├─ 4. Query Pinecone (namespace: workspace_{id}, top-k: 5)
        │
@@ -462,6 +463,15 @@ Resolved server-side on each gated request, no Stripe secrets exposed:
 - Rate limiting: in-memory, per-instance sliding-window limiter — `POST /widget/chat` allows 60 req/min per channel and 30 req/min per IP; `GET /widget/conversations/:id/events` allows 20 req/min per IP; over-limit requests get `429` with a `Retry-After` header
 - CORS restricted to the workspace's registered domain (future)
 
+### Widget streaming
+
+The widget has two streaming connections: the chat reply (`POST /widget/chat`) and the live feed (`GET /widget/conversations/:id/events`). Two things used to break them in production, and both are handled explicitly:
+
+- **Buffering proxy.** `api.ayooda.live` is a Firebase Hosting rewrite to Cloud Run, and Hosting passes a response on only once it is complete. A reply arrived as one block, and the feed, which never completes, looked permanently disconnected ("Reconnecting…"). When `WIDGET_STREAM_URL` is set, `GET /widget/config` returns it as `streamUrl` and the widget opens both streams on that host. It first sends `GET {streamUrl}/widget/ping`; if the host page's Content-Security-Policy or network blocks it, the widget stays on the regular host (`apps/widget/src/stream-base.ts`). Everything else (config, session, history, feedback) stays on the regular host.
+- **Idle timeout.** Bun closes a connection after 10 idle seconds by default. `apps/api/src/index.ts` sets `idleTimeout: 255` (Bun's maximum), and the feed sends a `ping` every 15 seconds.
+
+Cloud Run still ends every request after its timeout (300 s), so the feed reconnects a few times an hour. The widget reconnects silently after a connection that had been open, and shows "Reconnecting…" only when a reconnect itself fails. The server resends the last 100 messages on connect and the widget de-duplicates them, so nothing is lost across a reconnect.
+
 ### Telegram Public Endpoint
 - No Firebase auth (Telegram servers call it directly)
 - Authenticated by comparing Telegram's `X-Telegram-Bot-Api-Secret-Token` header to the channel's stored `webhookSecret` via a constant-time compare — `401` on mismatch
@@ -518,7 +528,8 @@ FIREBASE_SERVICE_ACCOUNT_KEY  ← JSON, stored as Cloud Run secret
 FIREBASE_STORAGE_BUCKET       ← optional, defaults to <project-id>.firebasestorage.app
 PINECONE_API_KEY
 PINECONE_INDEX
-GEMINI_API_KEY                ← for embeddings
+AI_GATEWAY_API_KEY            ← embeddings (google/gemini-embedding-001 @ 768) and platform chat routing
+WIDGET_STREAM_URL             ← optional; unbuffered base URL the widget streams from (see Widget streaming)
 OPENROUTER_API_KEY            ← platform fallback, used for Gemini-family models when a workspace has no key of its own
 API_KEY_ENCRYPTION_SECRET     ← encrypts/decrypts customer OpenRouter keys and Telegram bot tokens (AES-256-GCM)
 SCRAPER_JOB_URL               ← Cloud Run Job trigger URL
@@ -549,7 +560,7 @@ FIREBASE_SERVICE_ACCOUNT_KEY
 FIREBASE_STORAGE_BUCKET       ← optional, defaults to <project-id>.firebasestorage.app
 PINECONE_API_KEY
 PINECONE_INDEX
-GEMINI_API_KEY
+AI_GATEWAY_API_KEY            ← embeddings
 ```
 
 ---

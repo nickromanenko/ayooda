@@ -20,6 +20,8 @@ export {
 export type { KnowledgeSyncIntervalHours } from './knowledge-sync'
 export { deleteDocumentVectors, documentVectorPrefix } from './pinecone-vectors'
 export type { PrefixVectorIndex } from './pinecone-vectors'
+export { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, EmbeddingError, embedTexts } from './embeddings'
+export type { EmbeddingOptions } from './embeddings'
 export {
   isWidgetHexColor,
   normalizeWidgetHexColor,
@@ -1064,7 +1066,7 @@ export function widgetVisibleOnPath(pathname: string, includePaths: readonly str
 export const WIDGET_THEMES = ['light', 'dark', 'auto'] as const
 export type WidgetTheme = (typeof WIDGET_THEMES)[number]
 
-export const WIDGET_LOCALES = ['auto', 'en', 'es', 'fr', 'de', 'pt', 'ar'] as const
+export const WIDGET_LOCALES = ['auto', 'en', 'es', 'fr', 'de', 'pt', 'pl', 'uk', 'ar'] as const
 export type WidgetLocale = (typeof WIDGET_LOCALES)[number]
 
 export const WIDGET_CONVERSATION_PERSISTENCE = ['session', 'visitor', 'fresh'] as const

@@ -15,7 +15,6 @@
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.35",
     "@ayooda/shared": "workspace:*",
-    "@google/generative-ai": "^0.15.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@pinecone-database/pinecone": "^3.0.0",
     "ai": "^7.0.48",

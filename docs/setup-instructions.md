@@ -335,7 +335,7 @@ FIREBASE_PROJECT_ID=
 FIREBASE_SERVICE_ACCOUNT_KEY={"type":"service_account",...}
 PINECONE_API_KEY=
 PINECONE_INDEX=ayooda-prod
-GEMINI_API_KEY=
+AI_GATEWAY_API_KEY=
 SCRAPER_JOB_URL=
 PORT=3001
 ```
@@ -579,7 +579,7 @@ FIREBASE_PROJECT_ID=
 FIREBASE_SERVICE_ACCOUNT_KEY=
 PINECONE_API_KEY=
 PINECONE_INDEX=ayooda-prod
-GEMINI_API_KEY=
+AI_GATEWAY_API_KEY=
 # Passed by the triggering API call:
 WORKSPACE_ID=
 DOC_ID=
@@ -840,10 +840,10 @@ already exist.
    - **Cloud**: GCP (to minimize latency with Cloud Run)
 3. Copy your API key into `PINECONE_API_KEY` in `apps/api/.env` and `apps/scraper/.env`
 
-### Google Gemini (embeddings)
-1. Go to [Google AI Studio](https://aistudio.google.com)
-2. Generate an API key
-3. Copy it into `GEMINI_API_KEY` in `apps/api/.env` and `apps/scraper/.env`
+### Vercel AI Gateway (embeddings and chat)
+1. Go to the [AI Gateway](https://vercel.com/ai-gateway) dashboard
+2. Create an API key
+3. Copy it into `AI_GATEWAY_API_KEY` in `apps/api/.env` and `apps/scraper/.env`
 
 ---
 

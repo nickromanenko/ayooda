@@ -8,7 +8,7 @@
  *   GOOGLE_APPLICATION_CREDENTIALS  (or FIREBASE_SERVICE_ACCOUNT_KEY for inline JSON)
  *   FIREBASE_STORAGE_BUCKET  (optional; defaults to `${FIREBASE_PROJECT_ID}.firebasestorage.app`)
  *   PINECONE_API_KEY, PINECONE_INDEX
- *   GEMINI_API_KEY
+ *   AI_GATEWAY_API_KEY  (embeddings go through the Vercel AI Gateway)
  */
 
 import puppeteer from 'puppeteer'
@@ -16,9 +16,9 @@ import { initializeApp, getApps, cert, type AppOptions } from 'firebase-admin/ap
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
 import { Pinecone } from '@pinecone-database/pinecone'
-import { GoogleGenerativeAI, type EmbedContentRequest } from '@google/generative-ai'
 import {
   deleteDocumentVectors,
+  embedTexts,
   installBetterStackLogging,
   isKnowledgeSyncInterval,
   knowledgeSyncRetryAt,
@@ -190,35 +190,6 @@ function chunkText(text: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Embedding
-// ---------------------------------------------------------------------------
-
-const EMBED_BATCH = 100
-const EMBEDDING_DIMENSIONS = 768 // must match the 768-dim Pinecone index
-
-async function embedBatch(texts: string[], apiKey: string): Promise<number[][]> {
-  const genAI = new GoogleGenerativeAI(apiKey)
-  const model = genAI.getGenerativeModel({ model: 'gemini-embedding-001' })
-  const results: number[][] = []
-
-  for (let i = 0; i < texts.length; i += EMBED_BATCH) {
-    const batch = texts.slice(i, i + EMBED_BATCH)
-    const res = await model.batchEmbedContents({
-      requests: batch.map(
-        (text) =>
-          ({
-            content: { parts: [{ text }], role: 'user' as const },
-            outputDimensionality: EMBEDDING_DIMENSIONS,
-          }) as unknown as EmbedContentRequest,
-      ),
-    })
-    results.push(...res.embeddings.map((e) => e.values))
-  }
-
-  return results
-}
-
-// ---------------------------------------------------------------------------
 // Pinecone upsert
 // ---------------------------------------------------------------------------
 
@@ -315,7 +286,7 @@ async function main() {
 
     // Embed
     console.log(`[scraper] Embedding ${allChunks.length} chunks…`)
-    const embeddings = await embedBatch(allChunks, process.env.GEMINI_API_KEY!)
+    const embeddings = await embedTexts(allChunks, { apiKey: process.env.AI_GATEWAY_API_KEY })
 
     // Replace vectors only after crawling and embedding succeed, so an automatic refresh
     // keeps serving the previous index for almost the entire job instead of going dark.

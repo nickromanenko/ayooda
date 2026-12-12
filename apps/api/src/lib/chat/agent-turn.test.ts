@@ -67,7 +67,8 @@ const traceStub: any = { span: () => ({ end: () => {} }), update: () => {}, gene
 
 mock.module('../firebase-admin', () => ({ adminDb, adminAuth: {}, adminBucket: () => ({}) }))
 mock.module('../langfuse', () => ({ getLangfuse: () => ({ trace: () => traceStub }) }))
-mock.module('../gemini', () => ({ LEGACY_MODEL_MAP: {}, embedText: async () => [0.1, 0.2] }))
+mock.module('../gemini', () => ({ LEGACY_MODEL_MAP: {} }))
+mock.module('../embeddings', () => ({ embedText: async () => [0.1, 0.2] }))
 mock.module('../pinecone', () => ({ namespaceFor: () => ({ query: async () => ({ matches: state.matches }) }) }))
 mock.module('../llm/resolve', () => ({
   resolveAgentRuntime: () => ({ ok: true, runtime: { type: 'gateway', apiKey: 'k' } }),

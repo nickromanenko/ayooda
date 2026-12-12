@@ -1,4 +1,4 @@
-import { embedText } from '../gemini'
+import { embedText } from '../embeddings'
 import { namespaceFor } from '../pinecone'
 import type { LangfuseTrace } from '../langfuse'
 

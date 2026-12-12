@@ -29,7 +29,6 @@ firebase use ayooda-1791f
 ```bash
 echo -n "$FIREBASE_SERVICE_ACCOUNT_KEY_JSON" | gcloud secrets create firebase-service-account-key --data-file=-
 echo -n "$PINECONE_API_KEY"                  | gcloud secrets create pinecone-api-key            --data-file=-
-echo -n "$GEMINI_API_KEY"                     | gcloud secrets create gemini-api-key              --data-file=-
 echo -n "$API_KEY_ENCRYPTION_SECRET"          | gcloud secrets create api-key-encryption-secret   --data-file=-
 echo -n "$AI_GATEWAY_API_KEY"                 | gcloud secrets create ai-gateway-api-key          --data-file=-
 echo -n "$STRIPE_SECRET_KEY"                  | gcloud secrets create stripe-secret-key           --data-file=-
@@ -102,13 +101,22 @@ CI never touches env/secrets. Configure them **once** on the service (they persi
 
 ```bash
 gcloud run services update ayooda-api --region us-central1 \
-  --update-secrets "FIREBASE_SERVICE_ACCOUNT_KEY=firebase-service-account-key:latest,PINECONE_API_KEY=pinecone-api-key:latest,GEMINI_API_KEY=gemini-api-key:latest,API_KEY_ENCRYPTION_SECRET=api-key-encryption-secret:latest,AI_GATEWAY_API_KEY=ai-gateway-api-key:latest,STRIPE_SECRET_KEY=stripe-secret-key:latest,STRIPE_WEBHOOK_SECRET=stripe-webhook-secret:latest,TAVILY_API_KEY=tavily-api-key:latest,SWEEP_SECRET=sweep-secret:latest" \
+  --update-secrets "FIREBASE_SERVICE_ACCOUNT_KEY=firebase-service-account-key:latest,PINECONE_API_KEY=pinecone-api-key:latest,API_KEY_ENCRYPTION_SECRET=api-key-encryption-secret:latest,AI_GATEWAY_API_KEY=ai-gateway-api-key:latest,STRIPE_SECRET_KEY=stripe-secret-key:latest,STRIPE_WEBHOOK_SECRET=stripe-webhook-secret:latest,TAVILY_API_KEY=tavily-api-key:latest,SWEEP_SECRET=sweep-secret:latest" \
   --update-env-vars "FIREBASE_PROJECT_ID=ayooda-1791f,FIREBASE_STORAGE_BUCKET=ayooda-1791f.firebasestorage.app,PINECONE_INDEX=ayooda-dev,WIDGET_BASE_URL=https://ayooda-1791f.web.app,ALLOWED_ORIGINS=https://<web-domain>,API_PUBLIC_URL=https://<api-domain>,WEB_PUBLIC_URL=https://<web-domain>,STRIPE_PRICE_LITE=price_...,STRIPE_PRICE_CORE=price_...,STRIPE_PRICE_MAX=price_...,STRIPE_PRICE_OVERAGE=price_...,STRIPE_OVERAGE_METER_EVENT=ayooda_overage_conversations,BILLING_SUCCESS_URL=https://<web-domain>/dashboard/billing?checkout=success,BILLING_CANCEL_URL=https://<web-domain>/dashboard/billing?checkout=cancel,SCRAPER_JOB_URL=<set-after-4c>"
 ```
 
 Any `--update-env-vars` / `--update-secrets` call mints a new revision — that *is* the redeploy that picks up the config.
 
-**Env checklist (must all be present):** secrets — `FIREBASE_SERVICE_ACCOUNT_KEY`, `PINECONE_API_KEY`, `GEMINI_API_KEY`, `API_KEY_ENCRYPTION_SECRET`, `AI_GATEWAY_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; config — `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `PINECONE_INDEX=ayooda-dev`, `WIDGET_BASE_URL`, `ALLOWED_ORIGINS`, `API_PUBLIC_URL`, `WEB_PUBLIC_URL`, `STRIPE_PRICE_LITE/CORE/MAX`, `STRIPE_PRICE_OVERAGE`, `STRIPE_OVERAGE_METER_EVENT`, `BILLING_SUCCESS_URL`, `BILLING_CANCEL_URL`, `SCRAPER_JOB_URL`. Note the deployed service URL and use it for `API_PUBLIC_URL` + the web's `NEXT_PUBLIC_API_URL`.
+**Env checklist (must all be present):** secrets — `FIREBASE_SERVICE_ACCOUNT_KEY`, `PINECONE_API_KEY`, `API_KEY_ENCRYPTION_SECRET`, `AI_GATEWAY_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; config — `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `PINECONE_INDEX=ayooda-dev`, `WIDGET_BASE_URL`, `ALLOWED_ORIGINS`, `API_PUBLIC_URL`, `WEB_PUBLIC_URL`, `STRIPE_PRICE_LITE/CORE/MAX`, `STRIPE_PRICE_OVERAGE`, `STRIPE_OVERAGE_METER_EVENT`, `BILLING_SUCCESS_URL`, `BILLING_CANCEL_URL`, `SCRAPER_JOB_URL`. Note the deployed service URL and use it for `API_PUBLIC_URL` + the web's `NEXT_PUBLIC_API_URL`.
+
+**Widget streaming — `WIDGET_STREAM_URL` (required in this deployment).** `api.ayooda.live` is a Firebase Hosting rewrite, and Hosting buffers whole responses, so the widget must open its streams (chat reply, live feed) on the service's own URL. Without the variable the widget still works, but replies arrive in one block and the header shows "Reconnecting…". Set it once to the service URL (`gcloud run services describe ayooda-api --region us-central1 --format='value(status.url)'`):
+
+```bash
+gcloud run services update ayooda-api --region us-central1 \
+  --update-env-vars "WIDGET_STREAM_URL=https://ayooda-api-961350499645.us-central1.run.app"
+```
+
+A site that restricts `connect-src` in its Content-Security-Policy has to allow this origin as well as `https://api.ayooda.live`; until it does, the widget detects the block and keeps streaming through `api.ayooda.live`.
 
 **Skills — two more env vars (both optional, degrade gracefully rather than blocking boot):**
 - `TAVILY_API_KEY` — the Web Search skill's search provider key. Without it, a search call returns an "unavailable" message to the model instead of results — the turn still completes, it just can't search. Set it once you enable Web Search for any workspace (Core tier and above).
@@ -158,7 +166,7 @@ gcloud run jobs create ayooda-scraper \
   --image us-central1-docker.pkg.dev/ayooda-1791f/ayooda/scraper:latest --region us-central1 \
   --memory 2Gi --cpu 2 --task-timeout 900s --max-retries 1 \
   --service-account <runtime-sa> \
-  --set-secrets "FIREBASE_SERVICE_ACCOUNT_KEY=firebase-service-account-key:latest,PINECONE_API_KEY=pinecone-api-key:latest,GEMINI_API_KEY=gemini-api-key:latest" \
+  --set-secrets "FIREBASE_SERVICE_ACCOUNT_KEY=firebase-service-account-key:latest,PINECONE_API_KEY=pinecone-api-key:latest,AI_GATEWAY_API_KEY=ai-gateway-api-key:latest" \
   --set-env-vars "FIREBASE_PROJECT_ID=ayooda-1791f,FIREBASE_STORAGE_BUCKET=ayooda-1791f.firebasestorage.app,PINECONE_INDEX=ayooda-dev"
 ```
 
@@ -239,6 +247,5 @@ Tracked so they aren't lost. **All recommended to defer** — none block shippin
 | Per-IP rate limit trusts `X-Forwarded-For` (spoofable) | polish/rate-limit | low (per-channel limit is the backstop) | defer |
 | Channel-connect TOCTOU on concurrent connects | Telegram | low (single owner in practice) | defer |
 | Remove-member orphans `operatorId` on taken-over convos | team members | low | defer |
-| Events-feed reconnect cursor (operator msgs lost in reconnect gaps) | v1 SSE | low | defer |
 | Invite create not transactional (tight race) | team members | low | defer |
 | Live E2Es unrun: tool round-trip, per-agent namespace isolation, overage metering, Gateway multi-provider | multiple | verification | run during/after this deploy with real keys |

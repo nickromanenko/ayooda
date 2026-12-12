@@ -13,6 +13,7 @@ import { escapeHtmlAttribute, safeAgentPhotoURL } from './identity'
 import { renderMarkdown } from './markdown'
 import { MessageBuffer, type FeedMessage } from './message-buffer'
 import { resolveWidgetLocale, widgetStrings, type WidgetStrings } from './strings'
+import { resolveStreamBase } from './stream-base'
 import {
   DEFAULT_WIDGET_APPEARANCE, isWidgetHexColor, widgetAccessibleAccent, widgetForeground,
   widgetVisibleOnPath, type WidgetAppearance,
@@ -47,6 +48,8 @@ interface WidgetConfig extends WidgetAppearance {
   agentName: string
   agentPhotoURL: string | null
   identityVerification?: { enabled: boolean; requireAuthentication: boolean; allowUnverifiedIdentification?: boolean }
+  /** Unbuffered base URL for streaming connections, when the API advertises one. */
+  streamUrl?: string
 }
 
 interface AyoodaUser { id: string; name?: string; email?: string }
@@ -178,10 +181,25 @@ function recordWidgetEvent(event: 'visible' | 'open' | 'conversation_started') {
 // API
 // ---------------------------------------------------------------------------
 
-async function fetchConfig(): Promise<WidgetConfig> {
+/** The widget's config, or null when its owner has paused it — an expected
+ * state that must not show up as an error on the host page. */
+async function fetchConfig(): Promise<WidgetConfig | null> {
   const res = await fetch(`${API_BASE}/widget/config/${CHANNEL_ID}`)
-  if (!res.ok) throw new Error('Failed to load widget config')
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { code?: string; error?: string }
+    if (body.code === 'paused') return null
+    throw new Error(body.error ?? 'Failed to load widget config')
+  }
   return res.json()
+}
+
+// Streaming connections (chat reply, live feed) go to the unbuffered host the
+// config advertises, once it has proved reachable from this page — see
+// stream-base.ts. Resolved once per page; the probe starts with the config.
+let streamBasePromise: Promise<string> = Promise.resolve(API_BASE)
+
+function chooseStreamBase(config: WidgetConfig) {
+  streamBasePromise = resolveStreamBase({ apiBase: API_BASE, streamUrl: config.streamUrl })
 }
 
 function previewConfig(): WidgetConfig | null {
@@ -309,7 +327,7 @@ async function sendMessageStream(
   )
 
   try {
-    const res = await fetch(`${API_BASE}/widget/chat`, {
+    const res = await fetch(`${await streamBasePromise}/widget/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ channelId: CHANNEL_ID, conversationId, message, visitorId, sessionToken }),
@@ -1047,6 +1065,8 @@ class AyoodaWidget {
   private reconnectDelay = 1000
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private feedSuspended = false // set on immediate failure (conversation may not exist yet)
+  private feedOpening = false // the stream host is still being resolved
+  private feedFailures = 0 // consecutive failed connections; reset when one opens
   private openTracked = false
   private hasConversationActivity = false
   private readonly preview: boolean
@@ -1356,6 +1376,7 @@ class AyoodaWidget {
     this.conversationId = this.preview ? crypto.randomUUID() : createConversationId(this.config)
     this.messageBuffer = new MessageBuffer()
     this.feedSuspended = true
+    this.feedFailures = 0
     this.messages.replaceChildren()
     this.hasConversationActivity = false
     this.updateTopicStartersVisibility()
@@ -1420,6 +1441,7 @@ class AyoodaWidget {
     this.identityTrust = identityTrust
     this.messageBuffer = new MessageBuffer()
     this.feedSuspended = false
+    this.feedFailures = 0
     this.messages.replaceChildren()
     this.hasConversationActivity = false
     this.updateTopicStartersVisibility()
@@ -1443,15 +1465,29 @@ class AyoodaWidget {
   }
 
   private openFeed() {
-    if (this.eventSource || this.feedSuspended) return
+    if (this.eventSource || this.feedSuspended || this.feedOpening) return
+    this.feedOpening = true
+    const conversationId = this.conversationId
+    void streamBasePromise.then((base) => {
+      this.feedOpening = false
+      // The conversation may have been replaced or closed while the host resolved.
+      if (this.eventSource || this.feedSuspended || conversationId !== this.conversationId) return
+      this.connectFeed(base)
+    })
+  }
+
+  private connectFeed(base: string) {
     const url =
-      `${API_BASE}/widget/conversations/${this.conversationId}/events` +
+      `${base}/widget/conversations/${this.conversationId}/events` +
       `?channelId=${encodeURIComponent(CHANNEL_ID)}&${identityParams(this.visitorId, this.sessionToken)}`
     const es = new EventSource(url)
     this.eventSource = es
+    let opened = false
 
     es.onopen = () => {
+      opened = true
       this.reconnectDelay = 1000
+      this.feedFailures = 0
       if (!this.sending) this.setStatus('online')
     }
 
@@ -1483,7 +1519,11 @@ class AyoodaWidget {
         this.feedSuspended = true
         return
       }
-      if (this.open) this.setStatus('reconnecting')
+      // A connection that was open and then dropped is routine: servers and
+      // proxies end long-lived requests on a timer. Reconnect quietly and tell
+      // the visitor only when a reconnect has itself failed.
+      this.feedFailures = opened ? 1 : this.feedFailures + 1
+      if (this.open && this.feedFailures > 1) this.setStatus('reconnecting')
       this.reconnectTimer = setTimeout(() => this.openFeed(), this.reconnectDelay)
       this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30_000)
     }
@@ -1768,8 +1808,11 @@ class AyoodaWidget {
 async function init() {
   try {
     const preview = previewConfig()
-    const config = preview ?? localizeConfig(await fetchConfig())
+    const fetched = preview ? null : await fetchConfig()
+    if (!preview && !fetched) return
+    const config = preview ?? localizeConfig(fetched!)
     if (!config.enabled) return
+    if (!preview) chooseStreamBase(config)
     const host = document.createElement('div')
     host.id = 'ayooda-widget-host'
     document.body.appendChild(host)

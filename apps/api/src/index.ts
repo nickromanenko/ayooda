@@ -106,4 +106,9 @@ process.on('SIGINT', () => shutdown('SIGINT'))
 export default {
   port,
   fetch: app.fetch,
+  // Bun closes a connection after 10 idle seconds by default, which cut every
+  // live widget feed between heartbeats and any reply whose model or tool call
+  // stayed silent that long. 255 is Bun's maximum; Cloud Run ends a request
+  // after 300 seconds regardless.
+  idleTimeout: 255,
 }

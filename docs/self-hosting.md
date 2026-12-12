@@ -26,8 +26,7 @@ Everything persistent lives in **your** Firebase project (Firestore) and **your*
   - A **service-account JSON** (Project settings → Service accounts → *Generate new private key*).
   - The **Web app config** (Project settings → your Web app → SDK setup) for the `NEXT_PUBLIC_FIREBASE_*` values.
 - **A Pinecone index** — **768 dimensions, cosine** metric (must match the Gemini `gemini-embedding-001` @ 768 embedding size). Serverless is fine. Note its name.
-- **A Gemini API key** (`GEMINI_API_KEY`) — Google AI Studio. Used for embeddings.
-- **A Vercel AI Gateway key** (`AI_GATEWAY_API_KEY`) — routes chat to all providers (Gemini, Claude, OpenAI). A workspace agent can bring its own Gateway key; without any key, chat is disabled.
+- **A Vercel AI Gateway key** (`AI_GATEWAY_API_KEY`) — embeds knowledge and questions (`google/gemini-embedding-001`) and routes chat to all providers (Gemini, Claude, OpenAI). A workspace agent can bring its own Gateway key for chat; without the platform key, knowledge cannot be indexed or searched.
 - **Optional:** Stripe (billing) and Langfuse (tracing). Ayooda runs without either.
 - **Tooling:** Node 20+, [Bun](https://bun.sh) 1.3+, pnpm 10+, the Firebase CLI, and Chromium (for the scraper).
 
@@ -63,8 +62,7 @@ cp apps/scraper/.env.example  apps/scraper/.env
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | The service-account JSON, as a single-line string. |
 | `FIREBASE_STORAGE_BUCKET` | `<project-id>.firebasestorage.app`. |
 | `PINECONE_API_KEY` / `PINECONE_INDEX` | Your Pinecone key and the 768-dim/cosine index name. |
-| `GEMINI_API_KEY` | Embeddings key. |
-| `AI_GATEWAY_API_KEY` | Vercel AI Gateway key; routes chat to all providers. A workspace agent can bring its own Gateway key. |
+| `AI_GATEWAY_API_KEY` | Vercel AI Gateway key; embeds questions for knowledge search and routes chat to all providers. A workspace agent can bring its own Gateway key for chat. |
 | `API_KEY_ENCRYPTION_SECRET` | Random 32+ char string. Encrypts BYO keys, tool secrets, and channel credentials (Telegram, email, Slack, Twilio) — **keep it stable**, rotating it invalidates stored secrets. |
 | `PORT` | Listen port (default 8080). |
 | `ALLOWED_ORIGINS` | Comma-separated web origins allowed by CORS (include your web URL). |
@@ -98,7 +96,7 @@ All `NEXT_PUBLIC_*` are **build-time** — the web app must be rebuilt after any
 |---|---|
 | `FIREBASE_PROJECT_ID` / `FIREBASE_SERVICE_ACCOUNT_KEY` / `FIREBASE_STORAGE_BUCKET` | Same Firebase project as the api. |
 | `PINECONE_API_KEY` / `PINECONE_INDEX` | Same Pinecone index as the api. |
-| `GEMINI_API_KEY` | Embeddings key. |
+| `AI_GATEWAY_API_KEY` | The same Gateway key as the api; embeds the documents it indexes. |
 | `PUPPETEER_EXECUTABLE_PATH` | Path to system Chromium (e.g. `/usr/bin/chromium`). |
 
 Per-job variables (`WORKSPACE_ID`, `AGENT_ID`, `DOC_ID`, `DOC_TYPE`, `URL`, `STORAGE_PATH`, `PINECONE_NAMESPACE`) are injected by the api trigger — you never set them by hand.
