@@ -1081,6 +1081,8 @@ export interface WidgetLocalizedContent {
   inputPlaceholder?: string
   launcherGreeting?: string
   privacyNotice?: string
+  /** Replaces the default topic starters for this language. Absent: the defaults are shown. */
+  topicStarters?: string[]
 }
 
 /** Plan required to hide the "Powered by Ayooda" line. Enforced on read as well

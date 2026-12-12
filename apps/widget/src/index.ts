@@ -13,6 +13,7 @@ import { escapeHtmlAttribute, safeAgentPhotoURL } from './identity'
 import { renderMarkdown } from './markdown'
 import { MessageBuffer, type FeedMessage } from './message-buffer'
 import { resolveWidgetLocale, widgetStrings, type WidgetStrings } from './strings'
+import { applyLocalizedContent } from './localized-content'
 import { resolveStreamBase } from './stream-base'
 import { forgetNewConversation, isNewConversation, rememberNewConversation } from './new-conversation'
 import {
@@ -232,9 +233,7 @@ function previewConfig(): WidgetConfig | null {
 
 function localizeConfig(config: WidgetConfig): WidgetConfig {
   const locale = resolveWidgetLocale(config.locale, navigator.language)
-  const overrides = config.localizedContent?.[locale] ?? {}
-  const copy = Object.fromEntries(Object.entries(overrides).filter(([, value]) => typeof value === 'string' && value.trim()))
-  return { ...config, ...copy }
+  return applyLocalizedContent(config, config.localizedContent?.[locale])
 }
 
 function identityParams(visitorId: string, sessionToken?: string | null): string {

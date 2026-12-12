@@ -43,12 +43,13 @@ function pathRules(a: Record<string, unknown>, key: string): string[] | null {
     : null
 }
 
-function topicStarters(a: Record<string, unknown>): string[] | null {
-  if (a.topicStarters === undefined) return []
-  if (!Array.isArray(a.topicStarters) || a.topicStarters.length > MAX_WIDGET_TOPIC_STARTERS) return null
-  const starters = [...new Set(a.topicStarters.map((value) => typeof value === 'string' ? value.trim() : ''))]
+/** A list of topic starters, trimmed and without blanks or repeats; null when it breaks a limit. */
+function topicStarters(value: unknown): string[] | null {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > MAX_WIDGET_TOPIC_STARTERS) return null
+  const starters = [...new Set(value.map((entry) => typeof entry === 'string' ? entry.trim() : ''))]
     .filter(Boolean)
-  return starters.every((value) => value.length <= MAX_WIDGET_TOPIC_STARTER_CHARS) ? starters : null
+  return starters.every((entry) => entry.length <= MAX_WIDGET_TOPIC_STARTER_CHARS) ? starters : null
 }
 
 const LOCALIZED_COPY_FIELDS = ['headerTitle', 'statusText', 'welcomeMessage', 'inputPlaceholder', 'launcherGreeting', 'privacyNotice'] as const
@@ -72,6 +73,10 @@ function localizedContent(a: Record<string, unknown>): WidgetAppearance['localiz
       if (trimmed.length > max) return null
       if (trimmed) values[field] = trimmed
     }
+    // A translated list replaces the default starters; an empty one means "use the defaults".
+    const starters = topicStarters((raw as Record<string, unknown>).topicStarters)
+    if (!starters) return null
+    if (starters.length) values.topicStarters = starters
     if (Object.keys(values).length) result[locale as WidgetContentLocale] = values
   }
   return result
@@ -144,7 +149,7 @@ export function validateWidgetAppearance(
     : DEFAULT_WIDGET_APPEARANCE.conversationPersistence
   const localized = localizedContent(a)
   if (!localized) return fail('Check the translated widget copy and its length.')
-  const starters = topicStarters(a)
+  const starters = topicStarters(a.topicStarters)
   if (!starters) return fail(`Add up to ${MAX_WIDGET_TOPIC_STARTERS} topic starters, each under ${MAX_WIDGET_TOPIC_STARTER_CHARS} characters.`)
 
   return {

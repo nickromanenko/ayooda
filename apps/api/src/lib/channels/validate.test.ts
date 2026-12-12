@@ -163,6 +163,28 @@ describe('validateWidgetAppearance', () => {
       if (r.ok) expect(r.value.localizedContent).toEqual({ es: { welcomeMessage: '¡Hola!', inputPlaceholder: 'Escribe aquí' } })
     })
 
+    test('a language can have its own topic starters', () => {
+      const r = validateWidgetAppearance({
+        ...base,
+        topicStarters: ['How does it work?'],
+        localizedContent: {
+          pl: { topicStarters: ['  Jak to działa?  ', 'Jak to działa?', 'Ile kosztuje książka?'] },
+          uk: { statusText: 'Підтримка', topicStarters: [] },
+        },
+      })
+      expect(r.ok).toBe(true)
+      if (r.ok) {
+        expect(r.value.localizedContent).toEqual({
+          pl: { topicStarters: ['Jak to działa?', 'Ile kosztuje książka?'] },
+          uk: { statusText: 'Підтримка' },
+        })
+      }
+      const long = 'x'.repeat(81)
+      expect(validateWidgetAppearance({ ...base, localizedContent: { pl: { topicStarters: [long] } } }).ok).toBe(false)
+      expect(validateWidgetAppearance({ ...base, localizedContent: { pl: { topicStarters: ['a', 'b', 'c', 'd'] } } }).ok).toBe(false)
+      expect(validateWidgetAppearance({ ...base, localizedContent: { pl: { topicStarters: 'Jak to działa?' } } }).ok).toBe(false)
+    })
+
     test('rejects unsafe URLs and malformed path rules', () => {
       expect(validateWidgetAppearance({ ...base, privacyPolicyURL: 'javascript:alert(1)' }).ok).toBe(false)
       expect(validateWidgetAppearance({ ...base, includePaths: ['https://example.com/help'] }).ok).toBe(false)

@@ -13,7 +13,7 @@ import {
   MAX_WIDGET_TOPIC_STARTERS, MAX_WIDGET_TOPIC_STARTER_CHARS,
   isWidgetHexColor, isWidgetPathRule, normalizeWidgetHexColor,
   widgetContrastRatio,
-  widgetVisibleOnPath, type WidgetAppearance as Appearance, type WidgetContentLocale,
+  widgetVisibleOnPath, type WidgetAppearance as Appearance, type WidgetContentLocale, type WidgetLocalizedContent,
   type WidgetPosition,
 } from '@ayooda/shared'
 import { apiRequest } from '@/lib/api'
@@ -341,6 +341,17 @@ function LocalizedContentSettings({ draft, setDraft }: Pick<SettingsProps, 'draf
     if (!Object.keys(nextValues).length) delete localizedContent[locale]
     setDraft({ ...draft, localizedContent })
   }
+  // One input per starter slot. Blank slots are kept while typing so the inputs do not jump; the API drops them on save.
+  const starters = Array.from({ length: MAX_WIDGET_TOPIC_STARTERS }, (_, index) => values.topicStarters?.[index] ?? '')
+  function updateStarter(index: number, value: string) {
+    const next = starters.map((starter, current) => current === index ? value : starter)
+    while (next.length && !next[next.length - 1]) next.pop()
+    const nextValues: WidgetLocalizedContent = { ...values, topicStarters: next }
+    if (!next.length) delete nextValues.topicStarters
+    const localizedContent = { ...(draft.localizedContent ?? {}), [locale]: nextValues }
+    if (!Object.keys(nextValues).length) delete localizedContent[locale]
+    setDraft({ ...draft, localizedContent })
+  }
   return <details style={{ marginTop: 8, borderRadius: 12, background: 'var(--bg-2)', boxShadow: '0 0 0 1px rgba(0,0,0,.06)', overflow: 'hidden' }}>
     <summary style={{ minHeight: 44, padding: '0 13px', display: 'flex', alignItems: 'center', cursor: 'pointer', color: 'var(--ink)', fontSize: 12.5, fontWeight: 600 }}>Localized custom copy</summary>
     <div style={{ padding: '4px 13px 14px' }}>
@@ -348,6 +359,13 @@ function LocalizedContentSettings({ draft, setDraft }: Pick<SettingsProps, 'draf
       <label style={fieldLabel}>Translation language</label>
       <AppSelect ariaLabel="Translation language" value={locale} onChange={(value) => setLocale(value as WidgetContentLocale)} style={{ marginBottom: 13 }} options={Object.entries(names).map(([value, name]) => ({ value, label: name }))} />
       {fields.map((field) => <div key={field.key} style={{ marginBottom: 11 }}><label htmlFor={`w-localized-${field.key}`} style={fieldLabel}>{field.label}</label>{field.key === 'welcomeMessage' || field.key === 'privacyNotice' ? <textarea id={`w-localized-${field.key}`} maxLength={field.max} value={values[field.key] ?? ''} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} style={{ ...input, minHeight: 64, resize: 'vertical', padding: '9px 10px', fontSize: 13 }} /> : <input id={`w-localized-${field.key}`} maxLength={field.max} value={values[field.key] ?? ''} onChange={(event) => update(field.key, event.target.value)} placeholder={field.placeholder} style={{ ...input, padding: '9px 10px', fontSize: 13 }} />}</div>)}
+      <div style={{ marginBottom: 2 }}>
+        <label htmlFor="w-localized-topic-starter-0" style={fieldLabel}>Topic starters</label>
+        <p style={{ ...help, margin: '0 0 9px' }}>Translated questions replace the default ones for this language. Leave all of them empty to show the defaults.</p>
+        <div style={{ display: 'grid', gap: 7 }}>
+          {starters.map((starter, index) => <input key={index} id={`w-localized-topic-starter-${index}`} maxLength={MAX_WIDGET_TOPIC_STARTER_CHARS} value={starter} aria-label={`Translated topic starter ${index + 1}`} onChange={(event) => updateStarter(index, event.target.value)} placeholder={draft.topicStarters[index] || `Question ${index + 1}`} style={{ ...input, padding: '9px 10px', fontSize: 13 }} />)}
+        </div>
+      </div>
     </div>
   </details>
 }
