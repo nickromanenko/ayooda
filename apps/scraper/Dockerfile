@@ -34,8 +34,9 @@ COPY tsconfig.base.json ./
 COPY packages/shared/ ./packages/shared/
 COPY apps/scraper/ ./apps/scraper/
 
-# Build shared + scraper (tsc → dist/)
-RUN pnpm --filter shared build
+# Build the scraper (tsc → dist/). It compiles the shared modules it uses from
+# packages/shared/src itself (see src/shared.ts), so the output mirrors the repo
+# layout: dist/apps/scraper/src and dist/packages/shared/src.
 RUN pnpm --filter scraper build
 
 WORKDIR /app/apps/scraper
@@ -43,4 +44,4 @@ WORKDIR /app/apps/scraper
 ENV NODE_ENV=production
 
 # Cloud Run Jobs: container exits when job is done (exit 0 = success)
-CMD ["node", "dist/index.js"]
+CMD ["node", "dist/apps/scraper/src/index.js"]

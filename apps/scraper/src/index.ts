@@ -23,7 +23,7 @@ import {
   isKnowledgeSyncInterval,
   knowledgeSyncRetryAt,
   nextKnowledgeSyncAt,
-} from '@ayooda/shared'
+} from './shared'
 import { extractText } from './extract'
 
 if (process.env.BETTERSTACK_SOURCE_TOKEN) {
