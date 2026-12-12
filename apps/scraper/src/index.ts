@@ -12,6 +12,7 @@
  */
 
 import puppeteer from 'puppeteer'
+import { waitForStableText } from './settle'
 import { initializeApp, getApps, cert, type AppOptions } from 'firebase-admin/app'
 import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
@@ -117,6 +118,8 @@ async function scrapePage(
 
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    // Client-rendered pages have no text yet at this point.
+    await waitForStableText(() => page.evaluate(() => document.body?.innerText.length ?? 0))
 
     const { text, links } = await page.evaluate((pageOrigin: string) => {
       // Remove noisy elements

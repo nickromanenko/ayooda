@@ -127,7 +127,7 @@ A Cloud Run Job (not a continuous service) triggered by the main API. Now a gene
 
 - **Runtime**: Node.js (or Bun)
 - **Ingestion mode**: `DOC_TYPE` env var selects `webpage` (uses `URL`) or `file` (uses `STORAGE_PATH`, a Firebase Storage object path)
-- **Scraping**: Puppeteer + crawlee for multi-page crawl (`webpage` mode)
+- **Scraping**: Puppeteer, crawling up to 25 same-origin pages from the start URL (`webpage` mode). After navigation it waits until the page's visible text stops growing (`src/settle.ts`, at most 6 s), so a client-rendered page is read once its content has appeared, not while it is still empty
 - **File text extraction**: pdf-parse (PDF), mammoth (DOCX), UTF-8 read (txt/csv/md) (`file` mode)
 - **Chunking**: Recursive text splitter (~500 tokens, 50-token overlap)
 - **Embeddings**: `google/gemini-embedding-001` at 768 dimensions through the Vercel AI Gateway (`embedTexts` in `packages/shared/src/embeddings.ts`, the same function the API embeds questions with)
